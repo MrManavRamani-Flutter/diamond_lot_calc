@@ -1,5 +1,5 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/lot_models.dart';
 import '../utils/formatters.dart';
 
@@ -176,40 +176,68 @@ class _LotActionDialogState extends State<LotActionDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final accent =
         widget.isRemove ? Colors.red.shade700 : Colors.green.shade700;
     final previewAmt = _previewCts * _previewRs;
     final exceedsAvailable =
         widget.isRemove && _previewCts > _availableRowCts;
 
-    return AlertDialog(
-      title: Row(
-        children: [
-          CircleAvatar(
-            radius: 14,
-            backgroundColor: accent,
-            child: Icon(
-              widget.isRemove ? Icons.remove : Icons.add,
-              color: Colors.white,
-              size: 18,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              '${widget.categoryName} • Row #${widget.rowSrNo}\n${widget.lotName}',
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-            ),
-          ),
-        ],
-      ),
-      content: ConstrainedBox(
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 400),
         child: SingleChildScrollView(
+          padding: const EdgeInsets.all(18),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // Compact Header with Close (X) button
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 15,
+                    backgroundColor: accent,
+                    child: Icon(
+                      widget.isRemove ? Icons.remove : Icons.add,
+                      color: Colors.white,
+                      size: 18,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${widget.categoryName} • Row #${widget.rowSrNo}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: accent,
+                          ),
+                        ),
+                        Text(
+                          widget.lotName,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 20),
+                    tooltip: 'Close',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
               Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -234,7 +262,7 @@ class _LotActionDialogState extends State<LotActionDialog> {
                         'Available Row Total: ${AppFormatters.formatCts(_availableRowCts, widget.settings)} Cts',
                         style: TextStyle(
                           fontSize: 12,
-                          color: Theme.of(context).hintColor,
+                          color: theme.hintColor,
                         ),
                       ),
                   ],
@@ -288,13 +316,12 @@ class _LotActionDialogState extends State<LotActionDialog> {
               ),
               const SizedBox(height: 12),
               Container(
-                padding: const EdgeInsets.all(10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 decoration: BoxDecoration(
-                  color: Theme.of(context)
-                      .colorScheme
-                      .surfaceContainerHighest
+                  color: theme.colorScheme.surfaceContainerHighest
                       .withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(10),
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -314,26 +341,32 @@ class _LotActionDialogState extends State<LotActionDialog> {
                   ],
                 ),
               ),
+              const SizedBox(height: 16),
+              // Clean horizontal button row
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => _submit(closeAfter: false),
+                      child:
+                          Text(widget.isRemove ? 'Remove & Next' : 'Add & Next'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: accent),
+                      onPressed: () => _submit(closeAfter: true),
+                      icon: const Icon(Icons.check, size: 18),
+                      label: Text(widget.isRemove ? 'Remove' : 'Add'),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        OutlinedButton(
-          onPressed: () => _submit(closeAfter: false),
-          child: Text(widget.isRemove ? 'Remove & Next' : 'Add & Next'),
-        ),
-        FilledButton.icon(
-          style: FilledButton.styleFrom(backgroundColor: accent),
-          onPressed: () => _submit(closeAfter: true),
-          icon: const Icon(Icons.check, size: 18),
-          label: Text(widget.isRemove ? 'Remove' : 'Add'),
-        ),
-      ],
     );
   }
 }

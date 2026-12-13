@@ -1,5 +1,5 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/lot_models.dart';
 import '../utils/formatters.dart';
 
@@ -94,24 +94,91 @@ class _EditLotDialogState extends State<EditLotDialog> {
     Navigator.of(context).pop({'cts': cts!, 'rs': rs!});
   }
 
+  Future<void> _confirmClear() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Clear Lot Data?'),
+        content: Text(
+            'Are you sure you want to clear ${widget.lotName} in Row #${widget.rowSrNo}?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Clear'),
+          ),
+        ],
+      ),
+    );
+    if (confirm == true && mounted) {
+      Navigator.of(context).pop({'cts': 0.0, 'rs': 0.0});
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final previewAmt = _previewCts * _previewRs;
     final regex = widget.allowNegativeCts
         ? RegExp(r'^-?\d*\.?\d*')
         : RegExp(r'^\d*\.?\d*');
 
-    return AlertDialog(
-      title: Text(
-        '${widget.categoryName} • Row #${widget.rowSrNo}\n${widget.lotName}',
-        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-      ),
-      content: ConstrainedBox(
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 400),
         child: SingleChildScrollView(
+          padding: const EdgeInsets.all(18),
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // Header with Clear button in top-right
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${widget.categoryName} • Row #${widget.rowSrNo}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: theme.colorScheme.primary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          widget.lotName,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: _confirmClear,
+                    icon: const Icon(Icons.delete_outline,
+                        size: 16, color: Colors.red),
+                    label: const Text('Clear',
+                        style: TextStyle(color: Colors.red, fontSize: 13)),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
               TextField(
                 controller: _ctsCtrl,
                 autofocus: true,
@@ -147,16 +214,14 @@ class _EditLotDialogState extends State<EditLotDialog> {
                 ),
                 onSubmitted: (_) => _save(),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 decoration: BoxDecoration(
-                  color: Theme.of(context)
-                      .colorScheme
-                      .primaryContainer
-                      .withValues(alpha: 0.4),
-                  borderRadius: BorderRadius.circular(8),
+                  color:
+                      theme.colorScheme.primaryContainer.withValues(alpha: 0.4),
+                  borderRadius: BorderRadius.circular(10),
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -173,49 +238,30 @@ class _EditLotDialogState extends State<EditLotDialog> {
                   ],
                 ),
               ),
+              const SizedBox(height: 16),
+              // Clean horizontal button row
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: const Text('Cancel'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: _save,
+                      icon: const Icon(Icons.check, size: 18),
+                      label: const Text('Save'),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () async {
-            final confirm = await showDialog<bool>(
-              context: context,
-              builder: (ctx) => AlertDialog(
-                title: const Text('Clear Lot Data?'),
-                content: Text(
-                    'Are you sure you want to clear ${widget.lotName} in Row #${widget.rowSrNo}?'),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.of(ctx).pop(false),
-                    child: const Text('Cancel'),
-                  ),
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                        backgroundColor: Colors.red.shade700),
-                    onPressed: () => Navigator.of(ctx).pop(true),
-                    child: const Text('Clear'),
-                  ),
-                ],
-              ),
-            );
-            if (confirm == true && context.mounted) {
-              Navigator.of(context).pop({'cts': 0.0, 'rs': 0.0});
-            }
-          },
-          child: const Text('Clear (0)', style: TextStyle(color: Colors.red)),
-        ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton.icon(
-          onPressed: _save,
-          icon: const Icon(Icons.check, size: 18),
-          label: const Text('Save / Update'),
-        ),
-      ],
     );
   }
 }
