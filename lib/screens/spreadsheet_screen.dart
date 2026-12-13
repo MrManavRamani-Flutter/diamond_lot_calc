@@ -101,6 +101,36 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     );
   }
 
+  Future<void> _confirmDeleteRow(SizeCategory cat, SheetRowData row) async {
+    final settings = widget.appState.settings;
+    final hasData = row.totalCts != 0.0 || row.totalAmt != 0.0;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete Row #${row.srNo}?'),
+        content: Text(
+          hasData
+              ? 'This will remove Row #${row.srNo} (${AppFormatters.formatCts(row.totalCts, settings)} Cts, ${AppFormatters.formatAmt(row.totalAmt, settings)}) from ${cat.name}.'
+              : 'Are you sure you want to delete Row #${row.srNo} from ${cat.name}?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await widget.appState.deleteRow(cat.id, row.id);
+    }
+  }
+
   Future<void> _addCategoryDialog() async {
     final ctrl = TextEditingController();
     final name = await showDialog<String>(
@@ -844,7 +874,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
                 tooltip: 'Delete Row',
                 onPressed: cat.rows.length <= 1
                     ? null
-                    : () => widget.appState.deleteRow(cat.id, row.id),
+                    : () => _confirmDeleteRow(cat, row),
               ),
             ),
           ],

@@ -277,7 +277,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           IconButton(
                             icon: const Icon(Icons.delete_outline,
                                 size: 18, color: Colors.red),
-                            onPressed: () => state.deleteCategory(cat.id),
+                            onPressed: () async {
+                              final confirm = await showDialog<bool>(
+                                context: context,
+                                builder: (ctx) => AlertDialog(
+                                  title: Text('Delete "${cat.name}"?'),
+                                  content: const Text(
+                                      'All rows inside this size category will be removed.'),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.of(ctx).pop(false),
+                                      child: const Text('Cancel'),
+                                    ),
+                                    FilledButton(
+                                      style: FilledButton.styleFrom(
+                                          backgroundColor: Colors.red.shade700),
+                                      onPressed: () =>
+                                          Navigator.of(ctx).pop(true),
+                                      child: const Text('Delete'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (confirm == true) {
+                                await state.deleteCategory(cat.id);
+                              }
+                            },
                           ),
                       ],
                     ),

@@ -74,6 +74,31 @@ class _LotActionDialogState extends State<LotActionDialog> {
       return;
     }
 
+    if (widget.isRemove) {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Confirm Remove'),
+          content: Text(
+            'Remove ${AppFormatters.formatCts(cts, widget.settings)} Cts @ ${AppFormatters.formatRate(rs, widget.settings)} (${AppFormatters.formatAmt(cts * rs, widget.settings)}) from ${widget.categoryName} • Row #${widget.rowSrNo}?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style:
+                  FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Confirm Remove'),
+            ),
+          ],
+        ),
+      );
+      if (confirm != true || !mounted) return;
+    }
+
     await widget.onApply(cts, rs);
 
     if (!mounted) return;
@@ -224,3 +249,4 @@ class _LotActionDialogState extends State<LotActionDialog> {
     );
   }
 }
+

@@ -139,8 +139,30 @@ class _EditLotDialogState extends State<EditLotDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () {
-            Navigator.of(context).pop({'cts': 0.0, 'rs': 0.0});
+          onPressed: () async {
+            final confirm = await showDialog<bool>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: const Text('Clear Lot Data?'),
+                content: Text(
+                    'Are you sure you want to clear ${widget.lotName} in Row #${widget.rowSrNo}?'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(ctx).pop(false),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: Colors.red.shade700),
+                    onPressed: () => Navigator.of(ctx).pop(true),
+                    child: const Text('Clear'),
+                  ),
+                ],
+              ),
+            );
+            if (confirm == true && context.mounted) {
+              Navigator.of(context).pop({'cts': 0.0, 'rs': 0.0});
+            }
           },
           child: const Text('Clear (0)', style: TextStyle(color: Colors.red)),
         ),
