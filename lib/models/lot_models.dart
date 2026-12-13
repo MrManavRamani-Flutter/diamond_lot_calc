@@ -163,6 +163,7 @@ class HistoryEntry {
   final int? deletedRowIndex;
   final Map<String, dynamic>? deletedCategoryJson;
   final int? deletedCategoryIndex;
+  final List<dynamic>? replacedCategoriesJson;
   bool isUndone;
   final String note;
 
@@ -186,6 +187,7 @@ class HistoryEntry {
     this.deletedRowIndex,
     this.deletedCategoryJson,
     this.deletedCategoryIndex,
+    this.replacedCategoriesJson,
     this.isUndone = false,
     this.note = '',
   });
@@ -200,7 +202,9 @@ class HistoryEntry {
                   action == HistoryAction.remove)) ||
           (action == HistoryAction.rowDelete && deletedRowJson != null) ||
           (action == HistoryAction.categoryDelete &&
-              deletedCategoryJson != null));
+              deletedCategoryJson != null) ||
+          (action == HistoryAction.importExcel &&
+              replacedCategoriesJson != null));
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -222,6 +226,7 @@ class HistoryEntry {
         'deletedRowIndex': deletedRowIndex,
         'deletedCategoryJson': deletedCategoryJson,
         'deletedCategoryIndex': deletedCategoryIndex,
+        'replacedCategoriesJson': replacedCategoriesJson,
         'isUndone': isUndone,
         'note': note,
       };
@@ -250,6 +255,7 @@ class HistoryEntry {
         deletedCategoryJson:
             json['deletedCategoryJson'] as Map<String, dynamic>?,
         deletedCategoryIndex: json['deletedCategoryIndex'] as int?,
+        replacedCategoriesJson: json['replacedCategoriesJson'] as List<dynamic>?,
         isUndone: (json['isUndone'] as bool?) ?? false,
         note: (json['note'] as String?) ?? '',
       );

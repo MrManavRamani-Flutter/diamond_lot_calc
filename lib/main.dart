@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'models/lot_models.dart';
 import 'screens/history_screen.dart';
@@ -185,6 +186,24 @@ class _HomeShellState extends State<HomeShell> {
     Navigator.of(context).pop();
   }
 
+  Future<void> _quickUndo() async {
+    final target = widget.appState.history.where((h) => h.canUndo).firstOrNull;
+    if (target == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nothing to undo')),
+        );
+      }
+      return;
+    }
+    final ok = await widget.appState.undoHistoryEntry(target);
+    if (mounted && ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Undid: ${target.lotLabel} (${target.categoryName})')),
+      );
+    }
+  }
+
   Future<void> _createSheetDialog() async {
     final ctrl = TextEditingController();
     final name = await showDialog<String>(
@@ -298,7 +317,19 @@ class _HomeShellState extends State<HomeShell> {
     final theme = Theme.of(context);
     final isWide = MediaQuery.sizeOf(context).width >= 900;
 
-    return Scaffold(
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyZ, meta: true): _quickUndo,
+        const SingleActivator(LogicalKeyboardKey.keyZ, control: true):
+            _quickUndo,
+        const SingleActivator(LogicalKeyboardKey.keyE, meta: true):
+            _handleExcelExport,
+        const SingleActivator(LogicalKeyboardKey.keyE, control: true):
+            _handleExcelExport,
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
       appBar: AppBar(
         title: Text(titles[_tabIndex]),
         actions: [
@@ -580,6 +611,8 @@ class _HomeShellState extends State<HomeShell> {
               ),
             ),
           ],
+        ),
+      ),
         ),
       ),
     );
