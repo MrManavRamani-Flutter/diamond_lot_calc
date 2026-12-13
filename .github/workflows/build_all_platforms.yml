@@ -93,7 +93,7 @@ jobs:
       - run: flutter build macos --release
       - name: Package macOS App
         run: |
-          ditto -c -k --sequesterRsrc --keepParent "build/macos/Build/Products/Release/Diamond Lot Calc.app" "Diamond_Lot_Calc_macOS.zip"
+          ditto -c -k --sequesterRsrc --keepParent "build/macos/Build/Products/Release/Diamond Lot Calculator.app" "Diamond_Lot_Calc_macOS.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: Diamond_Lot_Calc_macOS

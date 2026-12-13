@@ -109,56 +109,35 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     );
 
     _LotColumnMetrics measureLot(int lotIdx, {double extraBtnW = 0.0}) {
-      double ctsW = _measureText('000.00', rateStyle) + 6;
-      double rsW = _measureText('${settings.currencySymbol}00,000', rateStyle) + 6;
-      double amtW = _measureText('${settings.currencySymbol}0,00,000', valStyle) + 8;
+      String maxCtsStr = '000.00';
+      String maxRsStr = '${settings.currencySymbol}00,000';
+      String maxAmtStr = '${settings.currencySymbol}0,00,000';
 
       for (final cat in categories) {
-        ctsW = math.max(
-            ctsW,
-            _measureText(
-                    AppFormatters.formatCts(cat.sumLotCts(lotIdx), settings),
-                    valStyle) +
-                6);
-        rsW = math.max(
-            rsW,
-            _measureText(
-                    'Avg: ${AppFormatters.formatRate(cat.avgLotRs(lotIdx), settings)}',
-                    rateStyle) +
-                6);
-        amtW = math.max(
-            amtW,
-            _measureText(
-                    AppFormatters.formatAmt(cat.sumLotAmt(lotIdx), settings),
-                    valStyle) +
-                8);
+        final tc = AppFormatters.formatCts(cat.sumLotCts(lotIdx), settings);
+        if (tc.length > maxCtsStr.length) maxCtsStr = tc;
+        final ar =
+            'Avg: ${AppFormatters.formatRate(cat.avgLotRs(lotIdx), settings)}';
+        if (ar.length > maxRsStr.length) maxRsStr = ar;
+        final ta = AppFormatters.formatAmt(cat.sumLotAmt(lotIdx), settings);
+        if (ta.length > maxAmtStr.length) maxAmtStr = ta;
 
         for (final row in cat.rows) {
           final l = row.getLot(lotIdx);
           if (l.cts != 0.0 || l.amt != 0.0) {
-            ctsW = math.max(
-                ctsW,
-                _measureText(
-                        AppFormatters.formatCts(l.cts, settings), rateStyle) +
-                    6);
-            rsW = math.max(
-                rsW,
-                _measureText(
-                        AppFormatters.formatRate(l.effectiveRs, settings),
-                        rateStyle) +
-                    6);
-            amtW = math.max(
-                amtW,
-                _measureText(
-                        AppFormatters.formatAmt(l.amt, settings), valStyle) +
-                    8);
+            final rc = AppFormatters.formatCts(l.cts, settings);
+            if (rc.length > maxCtsStr.length) maxCtsStr = rc;
+            final rr = AppFormatters.formatRate(l.effectiveRs, settings);
+            if (rr.length > maxRsStr.length) maxRsStr = rr;
+            final ra = AppFormatters.formatAmt(l.amt, settings);
+            if (ra.length > maxAmtStr.length) maxAmtStr = ra;
           }
         }
       }
 
-      ctsW = math.max(52.0 * _zoomScale, ctsW);
-      rsW = math.max(58.0 * _zoomScale, rsW);
-      amtW = math.max(76.0 * _zoomScale, amtW);
+      final ctsW = math.max(52.0 * _zoomScale, _measureText(maxCtsStr, valStyle) + 8);
+      final rsW = math.max(58.0 * _zoomScale, _measureText(maxRsStr, rateStyle) + 8);
+      final amtW = math.max(76.0 * _zoomScale, _measureText(maxAmtStr, valStyle) + 10);
       final totalW = ctsW + rsW + amtW + (gap * 2) + hPad + extraBtnW;
 
       return _LotColumnMetrics(
@@ -170,49 +149,30 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     }
 
     // Measure Row Summary block
-    double sCtsW = _measureText('000.00', valStyle) + 6;
-    double sAvgW = _measureText('${settings.currencySymbol}00,000', rateStyle) + 6;
-    double sAmtW = _measureText('${settings.currencySymbol}0,00,000', valStyle) + 8;
+    String maxSCts = '000.00';
+    String maxSAvg = '${settings.currencySymbol}00,000';
+    String maxSAmt = '${settings.currencySymbol}0,00,000';
 
     for (final cat in categories) {
-      sCtsW = math.max(
-          sCtsW,
-          _measureText(
-                  AppFormatters.formatCts(cat.totalCts, settings), valStyle) +
-              6);
-      sAvgW = math.max(
-          sAvgW,
-          _measureText(
-                  AppFormatters.formatRate(cat.avgRs, settings), valStyle) +
-              6);
-      sAmtW = math.max(
-          sAmtW,
-          _measureText(
-                  AppFormatters.formatAmt(cat.totalAmt, settings), valStyle) +
-              8);
+      final cc = AppFormatters.formatCts(cat.totalCts, settings);
+      if (cc.length > maxSCts.length) maxSCts = cc;
+      final ca = AppFormatters.formatRate(cat.avgRs, settings);
+      if (ca.length > maxSAvg.length) maxSAvg = ca;
+      final cm = AppFormatters.formatAmt(cat.totalAmt, settings);
+      if (cm.length > maxSAmt.length) maxSAmt = cm;
       for (final row in cat.rows) {
-        sCtsW = math.max(
-            sCtsW,
-            _measureText(
-                    AppFormatters.formatCts(row.totalCts, settings),
-                    rateStyle) +
-                6);
-        sAvgW = math.max(
-            sAvgW,
-            _measureText(
-                    AppFormatters.formatRate(row.avgRs, settings), rateStyle) +
-                6);
-        sAmtW = math.max(
-            sAmtW,
-            _measureText(
-                    AppFormatters.formatAmt(row.totalAmt, settings), valStyle) +
-                8);
+        final rc = AppFormatters.formatCts(row.totalCts, settings);
+        if (rc.length > maxSCts.length) maxSCts = rc;
+        final ra = AppFormatters.formatRate(row.avgRs, settings);
+        if (ra.length > maxSAvg.length) maxSAvg = ra;
+        final rm = AppFormatters.formatAmt(row.totalAmt, settings);
+        if (rm.length > maxSAmt.length) maxSAmt = rm;
       }
     }
 
-    sCtsW = math.max(56.0 * _zoomScale, sCtsW);
-    sAvgW = math.max(66.0 * _zoomScale, sAvgW);
-    sAmtW = math.max(88.0 * _zoomScale, sAmtW);
+    final sCtsW = math.max(56.0 * _zoomScale, _measureText(maxSCts, valStyle) + 8);
+    final sAvgW = math.max(66.0 * _zoomScale, _measureText(maxSAvg, valStyle) + 8);
+    final sAmtW = math.max(88.0 * _zoomScale, _measureText(maxSAmt, valStyle) + 10);
     final sPctW = 38.0 * _zoomScale;
     final sTotalW =
         sCtsW + sAvgW + sAmtW + sPctW + (gap * 3) + (18.0 * _zoomScale) + 2.0;

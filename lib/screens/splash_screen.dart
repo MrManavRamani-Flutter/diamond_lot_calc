@@ -107,7 +107,7 @@ class _SplashScreenState extends State<SplashScreen>
               ),
               const SizedBox(height: 24),
               const Text(
-                'Diamond Lot Calc',
+                'Diamond Lot Calculator',
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 26,

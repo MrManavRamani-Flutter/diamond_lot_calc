@@ -81,7 +81,7 @@ void main() {
     expect(catMinus2.rows.length, 10);
     expect(catMinus2.rows[0].totalCts, closeTo(205.53, 0.001));
 
-    // Test Multi-Sheet creation & switching
+    // Test Multi-Sheet creation, duplicate, & switching
     await state.createSheet('Kapan 101');
     expect(state.sheets.length, 2);
     expect(state.activeSheet.name, 'Kapan 101');
@@ -90,6 +90,23 @@ void main() {
     await state.switchSheet(0);
     expect(state.activeSheet.name, 'Main Sheet');
     expect(state.grandTotalCts, closeTo(205.53, 0.001));
+
+    await state.duplicateSheet(state.sheets[0].id);
+    expect(state.sheets.length, 3);
+    expect(state.activeSheet.name, 'Main Sheet (Copy)');
+    expect(state.grandTotalCts, closeTo(205.53, 0.001));
+
+    // Test Category Delete & Undo restore
+    await state.deleteCategory(state.categories[1].id);
+    expect(state.categories.length, 2);
+    final catDelEntry = state.history.first;
+    expect(catDelEntry.action, HistoryAction.categoryDelete);
+    expect(catDelEntry.canUndo, isTrue);
+
+    final catRestored = await state.undoHistoryEntry(catDelEntry);
+    expect(catRestored, isTrue);
+    expect(state.categories.length, 3);
+    expect(state.categories[1].name, '-6.5');
   });
 
   testWidgets('ExcelLotApp renders cleanly without errors', (tester) async {
@@ -97,7 +114,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1200));
     await tester.pumpAndSettle();
 
-    expect(find.text('Diamond Lot Calc'), findsOneWidget);
+    expect(find.text('Diamond Lot Calculator'), findsOneWidget);
     expect(find.text('Grand Summary (All Sizes)'), findsOneWidget);
     expect(find.text('-2'), findsWidgets);
     expect(find.text('-6.5'), findsWidgets);

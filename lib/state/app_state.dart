@@ -128,6 +128,24 @@ class AppState extends ChangeNotifier {
     await _saveAll();
   }
 
+  Future<void> duplicateSheet(String sheetId) async {
+    final src = _sheets.where((s) => s.id == sheetId).firstOrNull;
+    if (src == null) return;
+    final clonedCats = src.categories
+        .map((c) => SizeCategory.fromJson(c.toJson()))
+        .toList();
+    _sheets.add(
+      SavedLotSheet(
+        id: 'sheet_${DateTime.now().microsecondsSinceEpoch}',
+        name: '${src.name} (Copy)',
+        categories: clonedCats,
+      ),
+    );
+    _activeSheetIndex = _sheets.length - 1;
+    notifyListeners();
+    await _saveAll();
+  }
+
   Future<void> switchSheet(int index) async {
     if (index < 0 || index >= _sheets.length) return;
     _activeSheetIndex = index;
@@ -473,7 +491,24 @@ class AppState extends ChangeNotifier {
 
   Future<void> deleteCategory(String categoryId) async {
     if (categories.length <= 1) return;
-    categories.removeWhere((c) => c.id == categoryId);
+    final idx = categories.indexWhere((c) => c.id == categoryId);
+    if (idx == -1) return;
+    final removed = categories.removeAt(idx);
+    _addHistory(
+      HistoryEntry(
+        id: _uid(),
+        timestamp: DateTime.now(),
+        categoryId: removed.id,
+        categoryName: removed.name,
+        lotLabel: 'Category',
+        action: HistoryAction.categoryDelete,
+        cts: removed.totalCts,
+        amt: removed.totalAmt,
+        deletedCategoryJson: removed.toJson(),
+        deletedCategoryIndex: idx,
+        note: 'Deleted size category "${removed.name}"',
+      ),
+    );
     notifyListeners();
     await _saveAll();
   }
@@ -492,6 +527,33 @@ class AppState extends ChangeNotifier {
 
   Future<bool> undoHistoryEntry(HistoryEntry entry) async {
     if (!entry.canUndo) return false;
+
+    if (entry.action == HistoryAction.categoryDelete &&
+        entry.deletedCategoryJson != null) {
+      final restoredCat = SizeCategory.fromJson(entry.deletedCategoryJson!);
+      final insertIdx =
+          (entry.deletedCategoryIndex ?? categories.length)
+              .clamp(0, categories.length);
+      categories.insert(insertIdx, restoredCat);
+      entry.isUndone = true;
+      _addHistory(
+        HistoryEntry(
+          id: _uid(),
+          timestamp: DateTime.now(),
+          categoryId: restoredCat.id,
+          categoryName: restoredCat.name,
+          lotLabel: 'Category',
+          action: HistoryAction.undo,
+          cts: restoredCat.totalCts,
+          amt: restoredCat.totalAmt,
+          note: 'Restored deleted size "${restoredCat.name}"',
+        ),
+      );
+      notifyListeners();
+      await _saveAll();
+      return true;
+    }
+
     final cat = _findCategory(entry.categoryId);
     if (cat == null) return false;
 

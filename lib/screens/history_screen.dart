@@ -335,6 +335,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       case HistoryAction.importExcel:
         return Colors.teal.shade700;
       case HistoryAction.rowDelete:
+      case HistoryAction.categoryDelete:
         return Colors.red.shade400;
       case HistoryAction.undo:
         return Colors.purple.shade700;
@@ -356,6 +357,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       case HistoryAction.categoryAdd:
         return Icons.create_new_folder_outlined;
       case HistoryAction.rowDelete:
+      case HistoryAction.categoryDelete:
         return Icons.delete_outline;
       case HistoryAction.importExcel:
         return Icons.upload_file;
@@ -378,6 +380,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
         return 'ROW +';
       case HistoryAction.rowDelete:
         return 'ROW -';
+      case HistoryAction.categoryDelete:
+        return 'SIZE -';
       case HistoryAction.categoryAdd:
         return 'SIZE +';
       case HistoryAction.importExcel:

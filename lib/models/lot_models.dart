@@ -138,6 +138,7 @@ enum HistoryAction {
   rowAdd,
   rowDelete,
   categoryAdd,
+  categoryDelete,
   importExcel,
   undo,
 }
@@ -160,6 +161,8 @@ class HistoryEntry {
   final double? oldAmt;
   final Map<String, dynamic>? deletedRowJson;
   final int? deletedRowIndex;
+  final Map<String, dynamic>? deletedCategoryJson;
+  final int? deletedCategoryIndex;
   bool isUndone;
   final String note;
 
@@ -181,6 +184,8 @@ class HistoryEntry {
     this.oldAmt,
     this.deletedRowJson,
     this.deletedRowIndex,
+    this.deletedCategoryJson,
+    this.deletedCategoryIndex,
     this.isUndone = false,
     this.note = '',
   });
@@ -193,7 +198,9 @@ class HistoryEntry {
                   action == HistoryAction.update ||
                   action == HistoryAction.add ||
                   action == HistoryAction.remove)) ||
-          (action == HistoryAction.rowDelete && deletedRowJson != null));
+          (action == HistoryAction.rowDelete && deletedRowJson != null) ||
+          (action == HistoryAction.categoryDelete &&
+              deletedCategoryJson != null));
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -213,6 +220,8 @@ class HistoryEntry {
         'oldAmt': oldAmt,
         'deletedRowJson': deletedRowJson,
         'deletedRowIndex': deletedRowIndex,
+        'deletedCategoryJson': deletedCategoryJson,
+        'deletedCategoryIndex': deletedCategoryIndex,
         'isUndone': isUndone,
         'note': note,
       };
@@ -238,6 +247,9 @@ class HistoryEntry {
         oldAmt: (json['oldAmt'] as num?)?.toDouble(),
         deletedRowJson: json['deletedRowJson'] as Map<String, dynamic>?,
         deletedRowIndex: json['deletedRowIndex'] as int?,
+        deletedCategoryJson:
+            json['deletedCategoryJson'] as Map<String, dynamic>?,
+        deletedCategoryIndex: json['deletedCategoryIndex'] as int?,
         isUndone: (json['isUndone'] as bool?) ?? false,
         note: (json['note'] as String?) ?? '',
       );

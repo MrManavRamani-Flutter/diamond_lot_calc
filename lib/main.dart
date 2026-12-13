@@ -49,7 +49,7 @@ class _ExcelLotAppState extends State<ExcelLotApp> {
         );
 
         return MaterialApp(
-          title: 'Diamond Lot Calc',
+          title: 'Diamond Lot Calculator',
           debugShowCheckedModeBanner: false,
           theme: ThemeData(
             useMaterial3: true,
@@ -198,12 +198,13 @@ class _HomeShellState extends State<HomeShell> {
 
     final titles = [
       state.activeSheet.name == 'Main Sheet'
-          ? 'Diamond Lot Calc'
+          ? 'Diamond Lot Calculator'
           : state.activeSheet.name,
       'History Log',
       'Settings',
     ];
     final theme = Theme.of(context);
+    final isWide = MediaQuery.sizeOf(context).width >= 900;
 
     return Scaffold(
       appBar: AppBar(
@@ -265,10 +266,10 @@ class _HomeShellState extends State<HomeShell> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Diamond Lot Calc',
+                            'Diamond Lot Calculator',
                             style: TextStyle(
                               color: theme.colorScheme.onPrimary,
-                              fontSize: 18,
+                              fontSize: 16,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -378,7 +379,17 @@ class _HomeShellState extends State<HomeShell> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           IconButton(
+                            icon: const Icon(Icons.copy_all_outlined, size: 16),
+                            tooltip: 'Duplicate Sheet',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () async {
+                              await state.duplicateSheet(s.id);
+                              if (mounted) _selectTab(0);
+                            },
+                          ),
+                          IconButton(
                             icon: const Icon(Icons.edit_outlined, size: 16),
+                            tooltip: 'Rename Sheet',
                             visualDensity: VisualDensity.compact,
                             onPressed: () => _renameSheetDialog(s),
                           ),
@@ -386,6 +397,7 @@ class _HomeShellState extends State<HomeShell> {
                             IconButton(
                               icon: const Icon(Icons.delete_outline,
                                   size: 16, color: Colors.red),
+                              tooltip: 'Delete Sheet',
                               visualDensity: VisualDensity.compact,
                               onPressed: () => _deleteSheetDialog(s),
                             ),
@@ -402,9 +414,43 @@ class _HomeShellState extends State<HomeShell> {
       body: GestureDetector(
         behavior: HitTestBehavior.translucent,
         onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-        child: IndexedStack(
-          index: _tabIndex,
-          children: screens,
+        child: Row(
+          children: [
+            if (isWide)
+              NavigationRail(
+                selectedIndex: _tabIndex,
+                onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
+                labelType: NavigationRailLabelType.all,
+                destinations: [
+                  const NavigationRailDestination(
+                    icon: Icon(Icons.table_view_outlined),
+                    selectedIcon: Icon(Icons.table_view),
+                    label: Text('Sheet'),
+                  ),
+                  NavigationRailDestination(
+                    icon: Badge(
+                      isLabelVisible: state.history.isNotEmpty,
+                      label: Text('${state.history.length}'),
+                      child: const Icon(Icons.history_outlined),
+                    ),
+                    selectedIcon: const Icon(Icons.history),
+                    label: const Text('History'),
+                  ),
+                  const NavigationRailDestination(
+                    icon: Icon(Icons.settings_outlined),
+                    selectedIcon: Icon(Icons.settings),
+                    label: Text('Settings'),
+                  ),
+                ],
+              ),
+            if (isWide) const VerticalDivider(width: 1),
+            Expanded(
+              child: IndexedStack(
+                index: _tabIndex,
+                children: screens,
+              ),
+            ),
+          ],
         ),
       ),
     );
