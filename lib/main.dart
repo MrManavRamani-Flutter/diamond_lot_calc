@@ -149,9 +149,9 @@ class _HomeShellState extends State<HomeShell> {
               ),
             )
           else ...[
-            IconButton(
-              icon: const Icon(Icons.grid_on),
-              tooltip: 'Export Excel (.xlsx with formulas)',
+            TextButton.icon(
+              icon: const Icon(Icons.file_download_outlined, size: 18),
+              label: const Text('Excel'),
               onPressed: _handleExcelExport,
             ),
             IconButton(
