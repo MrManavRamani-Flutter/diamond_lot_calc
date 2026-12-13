@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.example.excel_app_cal"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
