@@ -118,6 +118,7 @@ class AppState extends ChangeNotifier {
     final lot = row.getLot(lotIndex);
     final oldCts = lot.cts;
     final oldRs = lot.rs;
+    final oldAmt = lot.amt;
     final wasEmpty = oldCts == 0.0 && oldRs == 0.0;
 
     lot.cts = cts;
@@ -128,7 +129,9 @@ class AppState extends ChangeNotifier {
       HistoryEntry(
         id: _uid(),
         timestamp: DateTime.now(),
+        categoryId: cat.id,
         categoryName: cat.name,
+        rowId: row.id,
         rowSrNo: row.srNo,
         lotIndex: lotIndex,
         lotLabel: _settings.getLotName(lotIndex),
@@ -136,6 +139,9 @@ class AppState extends ChangeNotifier {
         cts: cts,
         rs: rs,
         amt: lot.amt,
+        oldCts: oldCts,
+        oldRs: oldRs,
+        oldAmt: oldAmt,
         note: wasEmpty
             ? 'New entry'
             : 'Updated from ${oldCts.toStringAsFixed(_settings.ctsDecimals)} Cts @ ${oldRs.toStringAsFixed(_settings.rateDecimals)}',
@@ -159,6 +165,9 @@ class AppState extends ChangeNotifier {
     final row = _findRow(cat, rowId);
     if (row == null) return;
 
+    final oldCts = row.lot3.cts;
+    final oldRs = row.lot3.rs;
+    final oldAmt = row.lot3.amt;
     final addedAmt = cts * rs;
     row.lot3.cts += cts;
     row.lot3.amt += addedAmt;
@@ -168,7 +177,9 @@ class AppState extends ChangeNotifier {
       HistoryEntry(
         id: _uid(),
         timestamp: DateTime.now(),
+        categoryId: cat.id,
         categoryName: cat.name,
+        rowId: row.id,
         rowSrNo: row.srNo,
         lotIndex: 3,
         lotLabel: _settings.getLotName(3),
@@ -176,6 +187,9 @@ class AppState extends ChangeNotifier {
         cts: cts,
         rs: rs,
         amt: addedAmt,
+        oldCts: oldCts,
+        oldRs: oldRs,
+        oldAmt: oldAmt,
         note:
             'Total now: ${row.lot3.cts.toStringAsFixed(_settings.ctsDecimals)} Cts',
       ),
@@ -198,6 +212,9 @@ class AppState extends ChangeNotifier {
     final row = _findRow(cat, rowId);
     if (row == null) return;
 
+    final oldCts = row.lot4.cts;
+    final oldRs = row.lot4.rs;
+    final oldAmt = row.lot4.amt;
     final removedAmt = cts * rs;
     row.lot4.cts -= cts;
     row.lot4.amt -= removedAmt;
@@ -207,7 +224,9 @@ class AppState extends ChangeNotifier {
       HistoryEntry(
         id: _uid(),
         timestamp: DateTime.now(),
+        categoryId: cat.id,
         categoryName: cat.name,
+        rowId: row.id,
         rowSrNo: row.srNo,
         lotIndex: 4,
         lotLabel: _settings.getLotName(4),
@@ -215,6 +234,9 @@ class AppState extends ChangeNotifier {
         cts: -cts,
         rs: rs,
         amt: -removedAmt,
+        oldCts: oldCts,
+        oldRs: oldRs,
+        oldAmt: oldAmt,
         note:
             'Net Lot 4: ${row.lot4.cts.toStringAsFixed(_settings.ctsDecimals)} Cts',
       ),
@@ -375,6 +397,72 @@ class AppState extends ChangeNotifier {
 
   Future<void> clearHistory() async {
     _history.clear();
+    notifyListeners();
+    await _saveAll();
+  }
+
+  Future<bool> undoHistoryEntry(HistoryEntry entry) async {
+    if (!entry.canUndo) return false;
+    final cat = _findCategory(entry.categoryId);
+    if (cat == null) return false;
+    final row = _findRow(cat, entry.rowId!);
+    if (row == null) return false;
+
+    final lot = row.getLot(entry.lotIndex!);
+    if (entry.action == HistoryAction.add ||
+        entry.action == HistoryAction.remove) {
+      // Revert delta
+      lot.cts -= entry.cts;
+      lot.amt -= entry.amt;
+      lot.rs = lot.effectiveRs;
+    } else if (entry.oldCts != null && entry.oldRs != null && entry.oldAmt != null) {
+      lot.cts = entry.oldCts!;
+      lot.rs = entry.oldRs!;
+      lot.amt = entry.oldAmt!;
+    } else {
+      return false;
+    }
+
+    entry.isUndone = true;
+    _addHistory(
+      HistoryEntry(
+        id: _uid(),
+        timestamp: DateTime.now(),
+        categoryId: cat.id,
+        categoryName: cat.name,
+        rowSrNo: row.srNo,
+        lotLabel: entry.lotLabel,
+        action: HistoryAction.undo,
+        cts: lot.cts,
+        rs: lot.effectiveRs,
+        amt: lot.amt,
+        note: 'Undid ${entry.action.name} on Row #${row.srNo}',
+      ),
+    );
+
+    notifyListeners();
+    await _saveAll();
+    return true;
+  }
+
+  Future<void> importCategories(
+    List<SizeCategory> imported,
+    String fileName,
+  ) async {
+    if (imported.isEmpty) return;
+    _categories = imported;
+    _addHistory(
+      HistoryEntry(
+        id: _uid(),
+        timestamp: DateTime.now(),
+        categoryName: 'All',
+        lotLabel: 'Excel Import',
+        action: HistoryAction.importExcel,
+        cts: grandTotalCts,
+        amt: grandTotalAmt,
+        note: 'Imported "$fileName" (${imported.length} sizes)',
+      ),
+    );
     notifyListeners();
     await _saveAll();
   }

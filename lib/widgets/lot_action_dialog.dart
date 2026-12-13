@@ -8,6 +8,7 @@ class LotActionDialog extends StatefulWidget {
   final int rowSrNo;
   final String lotName;
   final SubLotData currentLot;
+  final double rowTotalCts;
   final AppSettings settings;
   final bool isRemove;
   final Future<void> Function(double cts, double rs) onApply;
@@ -18,6 +19,7 @@ class LotActionDialog extends StatefulWidget {
     required this.rowSrNo,
     required this.lotName,
     required this.currentLot,
+    required this.rowTotalCts,
     required this.settings,
     required this.isRemove,
     required this.onApply,
@@ -36,12 +38,16 @@ class _LotActionDialogState extends State<LotActionDialog> {
   double _previewRs = 0.0;
   double _currentCts = 0.0;
   double _currentAmt = 0.0;
+  double _availableRowCts = 0.0;
+  String? _ctsError;
+  String? _rsError;
 
   @override
   void initState() {
     super.initState();
     _currentCts = widget.currentLot.cts;
     _currentAmt = widget.currentLot.amt;
+    _availableRowCts = widget.rowTotalCts;
     _ctsCtrl.addListener(_updatePreview);
     _rsCtrl.addListener(_updatePreview);
   }
@@ -50,6 +56,8 @@ class _LotActionDialogState extends State<LotActionDialog> {
     setState(() {
       _previewCts = double.tryParse(_ctsCtrl.text.trim()) ?? 0.0;
       _previewRs = double.tryParse(_rsCtrl.text.trim()) ?? 0.0;
+      _ctsError = null;
+      _rsError = null;
     });
   }
 
@@ -61,26 +69,70 @@ class _LotActionDialogState extends State<LotActionDialog> {
     super.dispose();
   }
 
-  Future<void> _submit({required bool closeAfter}) async {
-    final cts = double.tryParse(_ctsCtrl.text.trim()) ?? 0.0;
-    final rs = double.tryParse(_rsCtrl.text.trim()) ?? 0.0;
-    if (cts <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please enter valid Cts (> 0)'),
-          duration: Duration(seconds: 1),
-        ),
-      );
-      return;
+  bool _validate() {
+    final ctsText = _ctsCtrl.text.trim();
+    final rsText = _rsCtrl.text.trim();
+    final cts = double.tryParse(ctsText);
+    final rs = rsText.isEmpty ? 0.0 : double.tryParse(rsText);
+
+    String? cErr;
+    String? rErr;
+    if (cts == null || cts <= 0) {
+      cErr = 'Enter valid Cts (> 0)';
     }
+    if (rs == null || rs < 0) {
+      rErr = 'Enter valid Rate (>= 0)';
+    }
+    if (cErr != null || rErr != null) {
+      setState(() {
+        _ctsError = cErr;
+        _rsError = rErr;
+      });
+      return false;
+    }
+    return true;
+  }
+
+  Future<void> _submit({required bool closeAfter}) async {
+    if (!_validate()) return;
+    final cts = double.parse(_ctsCtrl.text.trim());
+    final rs = _rsCtrl.text.trim().isEmpty
+        ? 0.0
+        : double.parse(_rsCtrl.text.trim());
+    final exceedsAvailable = widget.isRemove && cts > _availableRowCts;
 
     if (widget.isRemove) {
       final confirm = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('Confirm Remove'),
-          content: Text(
-            'Remove ${AppFormatters.formatCts(cts, widget.settings)} Cts @ ${AppFormatters.formatRate(rs, widget.settings)} (${AppFormatters.formatAmt(cts * rs, widget.settings)}) from ${widget.categoryName} • Row #${widget.rowSrNo}?',
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Remove ${AppFormatters.formatCts(cts, widget.settings)} Cts @ ${AppFormatters.formatRate(rs, widget.settings)} (${AppFormatters.formatAmt(cts * rs, widget.settings)}) from ${widget.categoryName} • Row #${widget.rowSrNo}?',
+              ),
+              if (exceedsAvailable) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.red.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: Colors.red.shade400),
+                  ),
+                  child: Text(
+                    'Warning: Removing more than available row total (${AppFormatters.formatCts(_availableRowCts, widget.settings)} Cts). Row total will become negative.',
+                    style: TextStyle(
+                      color: Colors.red.shade800,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
           actions: [
             TextButton(
@@ -109,9 +161,11 @@ class _LotActionDialogState extends State<LotActionDialog> {
         if (widget.isRemove) {
           _currentCts -= cts;
           _currentAmt -= (cts * rs);
+          _availableRowCts -= cts;
         } else {
           _currentCts += cts;
           _currentAmt += (cts * rs);
+          _availableRowCts += cts;
         }
         _ctsCtrl.clear();
         _rsCtrl.clear();
@@ -125,6 +179,8 @@ class _LotActionDialogState extends State<LotActionDialog> {
     final accent =
         widget.isRemove ? Colors.red.shade700 : Colors.green.shade700;
     final previewAmt = _previewCts * _previewRs;
+    final exceedsAvailable =
+        widget.isRemove && _previewCts > _availableRowCts;
 
     return AlertDialog(
       title: Row(
@@ -147,87 +203,119 @@ class _LotActionDialogState extends State<LotActionDialog> {
           ),
         ],
       ),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: accent.withValues(alpha: 0.3)),
-              ),
-              child: Text(
-                'Current: ${AppFormatters.formatCts(_currentCts, widget.settings)} Cts  |  ${AppFormatters.formatAmt(_currentAmt, widget.settings)}',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: accent,
-                  fontSize: 13,
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 400),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: accent.withValues(alpha: 0.3)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Lot Total: ${AppFormatters.formatCts(_currentCts, widget.settings)} Cts  |  ${AppFormatters.formatAmt(_currentAmt, widget.settings)}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: accent,
+                        fontSize: 13,
+                      ),
+                    ),
+                    if (widget.isRemove)
+                      Text(
+                        'Available Row Total: ${AppFormatters.formatCts(_availableRowCts, widget.settings)} Cts',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Theme.of(context).hintColor,
+                        ),
+                      ),
+                  ],
                 ),
               ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _ctsCtrl,
-              focusNode: _ctsFocus,
-              autofocus: true,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              textInputAction: TextInputAction.next,
-              inputFormatters: [
-                FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
-              ],
-              decoration: InputDecoration(
-                labelText: widget.isRemove ? 'Remove Carats (-Cts)' : 'Add Carats (+Cts)',
-                border: const OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _rsCtrl,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              textInputAction: TextInputAction.done,
-              inputFormatters: [
-                FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
-              ],
-              decoration: InputDecoration(
-                labelText: 'Rate (${widget.settings.currencySymbol} / Ct)',
-                border: const OutlineInputBorder(),
-              ),
-              onSubmitted: (_) => _submit(closeAfter: true),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Theme.of(context)
-                    .colorScheme
-                    .surfaceContainerHighest
-                    .withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    widget.isRemove ? 'Remove Amt:' : 'Add Amt:',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  Text(
-                    AppFormatters.formatAmt(previewAmt, widget.settings),
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                      color: accent,
-                    ),
-                  ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _ctsCtrl,
+                focusNode: _ctsFocus,
+                autofocus: true,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                textInputAction: TextInputAction.next,
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
                 ],
+                decoration: InputDecoration(
+                  labelText: widget.isRemove
+                      ? 'Remove Carats (-Cts)'
+                      : 'Add Carats (+Cts)',
+                  errorText: _ctsError,
+                  border: const OutlineInputBorder(),
+                ),
               ),
-            ),
-          ],
+              if (exceedsAvailable) ...[
+                const SizedBox(height: 6),
+                Text(
+                  '⚠ Removing more than available Cts (${AppFormatters.formatCts(_availableRowCts, widget.settings)} Cts)',
+                  style: TextStyle(
+                    color: Colors.red.shade700,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              TextField(
+                controller: _rsCtrl,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                textInputAction: TextInputAction.done,
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
+                ],
+                decoration: InputDecoration(
+                  labelText: 'Rate (${widget.settings.currencySymbol} / Ct)',
+                  errorText: _rsError,
+                  border: const OutlineInputBorder(),
+                ),
+                onSubmitted: (_) => _submit(closeAfter: true),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .surfaceContainerHighest
+                      .withValues(alpha: 0.5),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      widget.isRemove ? 'Remove Amt:' : 'Add Amt:',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    Text(
+                      AppFormatters.formatAmt(previewAmt, widget.settings),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                        color: accent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
       actions: [
@@ -249,4 +337,3 @@ class _LotActionDialogState extends State<LotActionDialog> {
     );
   }
 }
-

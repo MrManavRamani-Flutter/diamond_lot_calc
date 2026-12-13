@@ -6,6 +6,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
+import '../models/lot_models.dart';
 import '../state/app_state.dart';
 import '../utils/formatters.dart';
 
@@ -17,6 +18,94 @@ class ExportService {
     while (n >= 0) {
       result = String.fromCharCode((n % 26) + 65) + result;
       n = (n ~/ 26) - 1;
+    }
+    return result;
+  }
+
+  /// Parses an .xlsx file (both S Thesiya 13 format and app-exported .xlsx) into SizeCategory list.
+  static List<SizeCategory> parseExcelBytes(Uint8List bytes) {
+    final decoded = xl.Excel.decodeBytes(bytes);
+    if (decoded.tables.isEmpty) return [];
+    final sheet = decoded.tables.values.first;
+    if (sheet.maxRows < 3) return [];
+
+    double? readNum(int col, int row) {
+      if (row >= sheet.maxRows || col >= sheet.maxColumns) return null;
+      final val = sheet
+          .cell(xl.CellIndex.indexByColumnRow(columnIndex: col, rowIndex: row))
+          .value;
+      if (val == null) return null;
+      if (val is xl.DoubleCellValue) return val.value;
+      if (val is xl.IntCellValue) return val.value.toDouble();
+      if (val is xl.TextCellValue) return double.tryParse(val.value.text ?? '');
+      return null;
+    }
+
+    String? readText(int col, int row) {
+      if (row >= sheet.maxRows || col >= sheet.maxColumns) return null;
+      final val = sheet
+          .cell(xl.CellIndex.indexByColumnRow(columnIndex: col, rowIndex: row))
+          .value;
+      if (val == null) return null;
+      if (val is xl.TextCellValue) return val.value.text?.trim();
+      return val.toString().trim();
+    }
+
+    final List<SizeCategory> result = [];
+    // Detect blocks in Row 0 (18-column stride: A=0, S=18, AK=36, ...)
+    for (int baseCol = 0; baseCol < sheet.maxColumns; baseCol += 18) {
+      final header = readText(baseCol, 0);
+      if (header == null || header.isEmpty) continue;
+
+      final List<SheetRowData> rows = [];
+      for (int r = 2; r < sheet.maxRows; r++) {
+        final srText = readText(baseCol, r)?.toUpperCase() ?? '';
+        if (srText == 'TOT' || srText == 'TOTAL' || srText == 'AVG') break;
+        final srNum = readNum(baseCol, r)?.toInt();
+        if (srNum == null) continue;
+
+        SubLotData readLot(int cOffset) {
+          final cts = readNum(baseCol + cOffset, r) ?? 0.0;
+          final rs = readNum(baseCol + cOffset + 1, r) ?? 0.0;
+          return SubLotData(cts: cts, rs: rs, amt: cts * rs);
+        }
+
+        final l1 = readLot(1);
+        final l2 = readLot(4);
+        final l3 = readLot(7);
+        final l4 = readLot(10);
+        rows.add(
+          SheetRowData(
+            id: 'imp_${baseCol}_r$r',
+            srNo: srNum,
+            lot1: l1,
+            lot2: l2,
+            lot3: l3,
+            lot4: l4,
+          ),
+        );
+      }
+
+      // Trim trailing completely empty rows but keep at least 5 rows
+      int lastNonEmpty = rows.lastIndexWhere(
+        (r) =>
+            r.lot1.cts != 0 ||
+            r.lot2.cts != 0 ||
+            r.lot3.cts != 0 ||
+            r.lot4.cts != 0,
+      );
+      final keepCount = (lastNonEmpty + 4).clamp(5, rows.length);
+      final trimmed = rows.take(keepCount).toList();
+
+      if (trimmed.isNotEmpty) {
+        result.add(
+          SizeCategory(
+            id: 'imp_cat_${baseCol}_${DateTime.now().microsecondsSinceEpoch}',
+            name: header,
+            rows: trimmed,
+          ),
+        );
+      }
     }
     return result;
   }
@@ -52,6 +141,24 @@ class ExportService {
     final totalStyle = xl.CellStyle(
       bold: true,
       backgroundColorHex: xl.ExcelColor.fromHexString('#F1F8E9'),
+    );
+    final ctsStyle = xl.CellStyle(numberFormat: xl.NumFormat.standard_2); // 0.00
+    final amtStyle = xl.CellStyle(numberFormat: xl.NumFormat.standard_3); // #,##0
+    final pctStyle = xl.CellStyle(numberFormat: xl.NumFormat.standard_10); // 0.00%
+    final totCtsStyle = xl.CellStyle(
+      bold: true,
+      backgroundColorHex: xl.ExcelColor.fromHexString('#F1F8E9'),
+      numberFormat: xl.NumFormat.standard_2,
+    );
+    final totAmtStyle = xl.CellStyle(
+      bold: true,
+      backgroundColorHex: xl.ExcelColor.fromHexString('#F1F8E9'),
+      numberFormat: xl.NumFormat.standard_3,
+    );
+    final totPctStyle = xl.CellStyle(
+      bold: true,
+      backgroundColorHex: xl.ExcelColor.fromHexString('#F1F8E9'),
+      numberFormat: xl.NumFormat.standard_10,
     );
 
     // Track each category's total Cts & Amt cell coordinates for the Grand Summary
@@ -133,49 +240,49 @@ class ExportService {
           final lData = lots[li];
           final (cLet, rLet, cIdx) = lotCols[li];
           if (lData != null && (lData.cts != 0.0 || lData.amt != 0.0)) {
-            sheet
-                .cell(xl.CellIndex.indexByColumnRow(
-                    columnIndex: cIdx, rowIndex: rowIdx0))
-                .value = xl.DoubleCellValue(lData.cts);
-            sheet
-                .cell(xl.CellIndex.indexByColumnRow(
-                    columnIndex: cIdx + 1, rowIndex: rowIdx0))
-                .value = xl.DoubleCellValue(lData.effectiveRs);
+            final cCell = sheet.cell(xl.CellIndex.indexByColumnRow(
+                columnIndex: cIdx, rowIndex: rowIdx0));
+            cCell.value = xl.DoubleCellValue(lData.cts);
+            cCell.cellStyle = ctsStyle;
+            final rCell = sheet.cell(xl.CellIndex.indexByColumnRow(
+                columnIndex: cIdx + 1, rowIndex: rowIdx0));
+            rCell.value = xl.DoubleCellValue(lData.effectiveRs);
+            rCell.cellStyle = amtStyle;
           }
           // Amt formula: =IFERROR(Cts*Rs, 0)
-          sheet
-              .cell(xl.CellIndex.indexByColumnRow(
-                  columnIndex: cIdx + 2, rowIndex: rowIdx0))
-              .value = xl.FormulaCellValue('IFERROR($cLet$row1*$rLet$row1,0)');
+          final aCell = sheet.cell(xl.CellIndex.indexByColumnRow(
+              columnIndex: cIdx + 2, rowIndex: rowIdx0));
+          aCell.value = xl.FormulaCellValue('IFERROR($cLet$row1*$rLet$row1,0)');
+          aCell.cellStyle = amtStyle;
         }
 
         // Row Total Cts: =B3+E3+H3+K3
-        sheet
-            .cell(xl.CellIndex.indexByColumnRow(
-                columnIndex: baseCol + 13, rowIndex: rowIdx0))
-            .value = xl.FormulaCellValue(
-                '$l1Cts$row1+$l2Cts$row1+$l3Cts$row1+$l4Cts$row1');
+        final rcCell = sheet.cell(xl.CellIndex.indexByColumnRow(
+            columnIndex: baseCol + 13, rowIndex: rowIdx0));
+        rcCell.value = xl.FormulaCellValue(
+            '$l1Cts$row1+$l2Cts$row1+$l3Cts$row1+$l4Cts$row1');
+        rcCell.cellStyle = ctsStyle;
 
         // Row Avg Rs: =IFERROR(P3/N3, 0)
-        sheet
-            .cell(xl.CellIndex.indexByColumnRow(
-                columnIndex: baseCol + 14, rowIndex: rowIdx0))
-            .value = xl.FormulaCellValue(
-                'IFERROR($totAmtCol$row1/$totCtsCol$row1,0)');
+        final rrCell = sheet.cell(xl.CellIndex.indexByColumnRow(
+            columnIndex: baseCol + 14, rowIndex: rowIdx0));
+        rrCell.value = xl.FormulaCellValue(
+            'IFERROR($totAmtCol$row1/$totCtsCol$row1,0)');
+        rrCell.cellStyle = amtStyle;
 
         // Row Total Amt: =D3+G3+J3+M3
-        sheet
-            .cell(xl.CellIndex.indexByColumnRow(
-                columnIndex: baseCol + 15, rowIndex: rowIdx0))
-            .value = xl.FormulaCellValue(
-                '$l1Amt$row1+$l2Amt$row1+$l3Amt$row1+$l4Amt$row1');
+        final raCell = sheet.cell(xl.CellIndex.indexByColumnRow(
+            columnIndex: baseCol + 15, rowIndex: rowIdx0));
+        raCell.value = xl.FormulaCellValue(
+            '$l1Amt$row1+$l2Amt$row1+$l3Amt$row1+$l4Amt$row1');
+        raCell.cellStyle = amtStyle;
 
         // Row %: =IFERROR(N3/$N$TotalRow, 0)
-        sheet
-            .cell(xl.CellIndex.indexByColumnRow(
-                columnIndex: baseCol + 16, rowIndex: rowIdx0))
-            .value = xl.FormulaCellValue(
-                'IFERROR($totCtsCol$row1/\$$totCtsCol\$$totalRow1,0)');
+        final rpCell = sheet.cell(xl.CellIndex.indexByColumnRow(
+            columnIndex: baseCol + 16, rowIndex: rowIdx0));
+        rpCell.value = xl.FormulaCellValue(
+            'IFERROR($totCtsCol$row1/\$$totCtsCol\$$totalRow1,0)');
+        rpCell.cellStyle = pctStyle;
       }
 
       // Total Row (Row 48 equivalent)
@@ -185,19 +292,21 @@ class ExportService {
           .value = xl.TextCellValue('TOTAL');
 
       final sumCols = [1, 3, 4, 6, 7, 9, 10, 12, 13, 15];
+      final ctsSumOffsets = {1, 4, 7, 10, 13};
       for (final offset in sumCols) {
         final col = colLetter(baseCol + offset);
         final cell = sheet.cell(xl.CellIndex.indexByColumnRow(
             columnIndex: baseCol + offset, rowIndex: totalRowIdx0));
         cell.value = xl.FormulaCellValue('SUM(${col}3:$col${totalRow1 - 1})');
-        cell.cellStyle = totalStyle;
+        cell.cellStyle =
+            ctsSumOffsets.contains(offset) ? totCtsStyle : totAmtStyle;
       }
       // Block Total Avg Rate
       final avgTotCell = sheet.cell(xl.CellIndex.indexByColumnRow(
           columnIndex: baseCol + 14, rowIndex: totalRowIdx0));
       avgTotCell.value = xl.FormulaCellValue(
           'IFERROR($totAmtCol$totalRow1/$totCtsCol$totalRow1,0)');
-      avgTotCell.cellStyle = totalStyle;
+      avgTotCell.cellStyle = totAmtStyle;
 
       // Avg Row (Row 49 equivalent)
       sheet
@@ -213,7 +322,7 @@ class ExportService {
             columnIndex: baseCol + aOff, rowIndex: avgRowIdx0));
         cell.value = xl.FormulaCellValue(
             'IFERROR($aLet$totalRow1/$cLet$totalRow1,0)');
-        cell.cellStyle = totalStyle;
+        cell.cellStyle = totAmtStyle;
       }
 
       summaryRefs.add((
@@ -246,18 +355,22 @@ class ExportService {
       sheet
           .cell(xl.CellIndex.indexByColumnRow(columnIndex: 4, rowIndex: r0))
           .value = xl.TextCellValue(ref.name);
-      sheet
-          .cell(xl.CellIndex.indexByColumnRow(columnIndex: 5, rowIndex: r0))
-          .value = xl.FormulaCellValue(ref.ctsCell);
-      sheet
-          .cell(xl.CellIndex.indexByColumnRow(columnIndex: 6, rowIndex: r0))
-          .value = xl.FormulaCellValue('IFERROR(H$r1/F$r1,0)');
-      sheet
-          .cell(xl.CellIndex.indexByColumnRow(columnIndex: 7, rowIndex: r0))
-          .value = xl.FormulaCellValue(ref.amtCell);
-      sheet
-          .cell(xl.CellIndex.indexByColumnRow(columnIndex: 8, rowIndex: r0))
-          .value = xl.FormulaCellValue('IFERROR(F$r1/\$F\$$grandRow1,0)');
+      final sf = sheet.cell(
+          xl.CellIndex.indexByColumnRow(columnIndex: 5, rowIndex: r0));
+      sf.value = xl.FormulaCellValue(ref.ctsCell);
+      sf.cellStyle = ctsStyle;
+      final sg = sheet.cell(
+          xl.CellIndex.indexByColumnRow(columnIndex: 6, rowIndex: r0));
+      sg.value = xl.FormulaCellValue('IFERROR(H$r1/F$r1,0)');
+      sg.cellStyle = amtStyle;
+      final sh = sheet.cell(
+          xl.CellIndex.indexByColumnRow(columnIndex: 7, rowIndex: r0));
+      sh.value = xl.FormulaCellValue(ref.amtCell);
+      sh.cellStyle = amtStyle;
+      final si = sheet.cell(
+          xl.CellIndex.indexByColumnRow(columnIndex: 8, rowIndex: r0));
+      si.value = xl.FormulaCellValue('IFERROR(F$r1/\$F\$$grandRow1,0)');
+      si.cellStyle = pctStyle;
     }
 
     // Grand Total Row
@@ -269,22 +382,22 @@ class ExportService {
     final gCts = sheet.cell(
         xl.CellIndex.indexByColumnRow(columnIndex: 5, rowIndex: grandRow0));
     gCts.value = xl.FormulaCellValue('SUM(F$firstSumRow1:F$lastSumRow1)');
-    gCts.cellStyle = totalStyle;
+    gCts.cellStyle = totCtsStyle;
 
     final gAvg = sheet.cell(
         xl.CellIndex.indexByColumnRow(columnIndex: 6, rowIndex: grandRow0));
     gAvg.value = xl.FormulaCellValue('IFERROR(H$grandRow1/F$grandRow1,0)');
-    gAvg.cellStyle = totalStyle;
+    gAvg.cellStyle = totAmtStyle;
 
     final gAmt = sheet.cell(
         xl.CellIndex.indexByColumnRow(columnIndex: 7, rowIndex: grandRow0));
     gAmt.value = xl.FormulaCellValue('SUM(H$firstSumRow1:H$lastSumRow1)');
-    gAmt.cellStyle = totalStyle;
+    gAmt.cellStyle = totAmtStyle;
 
     final gPct = sheet.cell(
         xl.CellIndex.indexByColumnRow(columnIndex: 8, rowIndex: grandRow0));
     gPct.value = xl.FormulaCellValue('SUM(I$firstSumRow1:I$lastSumRow1)');
-    gPct.cellStyle = totalStyle;
+    gPct.cellStyle = totPctStyle;
 
     final bytes = excel.encode();
     return Uint8List.fromList(bytes ?? []);

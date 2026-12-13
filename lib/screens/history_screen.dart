@@ -13,6 +13,49 @@ class HistoryScreen extends StatefulWidget {
 
 class _HistoryScreenState extends State<HistoryScreen> {
   HistoryAction? _filterAction;
+  String _dateFilter = 'All'; // 'All', 'Today', '7Days'
+  String _searchQuery = '';
+  final TextEditingController _searchCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _confirmUndo(HistoryEntry h) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Undo This Action?'),
+        content: Text(
+          'Revert ${h.lotLabel} in ${h.categoryName} (Row #${h.rowSrNo ?? '-'}) back to its previous value?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Undo'),
+          ),
+        ],
+      ),
+    );
+    if (confirm == true) {
+      final ok = await widget.appState.undoHistoryEntry(h);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(ok
+                ? 'Action undone successfully'
+                : 'Could not undo (row or category no longer exists)'),
+          ),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -20,16 +63,76 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final settings = state.settings;
     final fs = settings.fontSize;
     final theme = Theme.of(context);
+    final now = DateTime.now();
 
-    final filtered = _filterAction == null
-        ? state.history
-        : state.history.where((h) => h.action == _filterAction).toList();
+    final filtered = state.history.where((h) {
+      if (_filterAction != null && h.action != _filterAction) return false;
+      if (_dateFilter == 'Today') {
+        final sameDay = h.timestamp.year == now.year &&
+            h.timestamp.month == now.month &&
+            h.timestamp.day == now.day;
+        if (!sameDay) return false;
+      } else if (_dateFilter == '7Days') {
+        if (now.difference(h.timestamp).inDays > 7) return false;
+      }
+      if (_searchQuery.isNotEmpty) {
+        final q = _searchQuery.toLowerCase();
+        final text =
+            '${h.categoryName} ${h.rowSrNo ?? ''} ${h.lotLabel} ${h.note} ${AppFormatters.formatDateTime(h.timestamp)}'
+                .toLowerCase();
+        if (!text.contains(q)) return false;
+      }
+      return true;
+    }).toList();
 
     return Column(
       children: [
-        // Filter bar
+        // Search + Date Filter
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _searchCtrl,
+                  decoration: InputDecoration(
+                    hintText: 'Search size, row #, note, date...',
+                    prefixIcon: const Icon(Icons.search, size: 18),
+                    suffixIcon: _searchQuery.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.clear, size: 18),
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              setState(() => _searchQuery = '');
+                            },
+                          ),
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  ),
+                  onChanged: (v) => setState(() => _searchQuery = v.trim()),
+                ),
+              ),
+              const SizedBox(width: 8),
+              DropdownButton<String>(
+                value: _dateFilter,
+                items: const [
+                  DropdownMenuItem(value: 'All', child: Text('All Dates')),
+                  DropdownMenuItem(value: 'Today', child: Text('Today')),
+                  DropdownMenuItem(value: '7Days', child: Text('7 Days')),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _dateFilter = v);
+                },
+              ),
+            ],
+          ),
+        ),
+        // Action Filter bar
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
             border: Border(bottom: BorderSide(color: theme.dividerColor)),
           ),
@@ -54,6 +157,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       _actionChip('Add (+)', HistoryAction.add, fs),
                       const SizedBox(width: 6),
                       _actionChip('Remove (-)', HistoryAction.remove, fs),
+                      const SizedBox(width: 6),
+                      _actionChip('Undo', HistoryAction.undo, fs),
                     ],
                   ),
                 ),
@@ -75,6 +180,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
                             child: const Text('Cancel'),
                           ),
                           FilledButton(
+                            style: FilledButton.styleFrom(
+                                backgroundColor: Colors.red.shade700),
                             onPressed: () => Navigator.of(ctx).pop(true),
                             child: const Text('Clear'),
                           ),
@@ -94,7 +201,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
           child: filtered.isEmpty
               ? Center(
                   child: Text(
-                    'No history records yet.\nAdd or update any lot to see date-wise logs here.',
+                    'No matching history records.',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: fs, color: theme.hintColor),
                   ),
@@ -142,21 +249,57 @@ class _HistoryScreenState extends State<HistoryScreen> {
                             ),
                           ],
                         ),
-                        trailing: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: badgeColor.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            _badgeLabel(h.action),
-                            style: TextStyle(
-                              fontSize: fs - 2,
-                              fontWeight: FontWeight.bold,
-                              color: badgeColor,
+                        trailing: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: badgeColor.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                h.isUndone ? 'UNDONE' : _badgeLabel(h.action),
+                                style: TextStyle(
+                                  fontSize: fs - 3,
+                                  fontWeight: FontWeight.bold,
+                                  color: h.isUndone
+                                      ? theme.hintColor
+                                      : badgeColor,
+                                ),
+                              ),
                             ),
-                          ),
+                            if (h.canUndo) ...[
+                              const SizedBox(height: 4),
+                              InkWell(
+                                onTap: () => _confirmUndo(h),
+                                borderRadius: BorderRadius.circular(6),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 4, vertical: 2),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.undo,
+                                          size: 14,
+                                          color: theme.colorScheme.primary),
+                                      const SizedBox(width: 2),
+                                      Text(
+                                        'Undo',
+                                        style: TextStyle(
+                                          fontSize: fs - 3,
+                                          fontWeight: FontWeight.bold,
+                                          color: theme.colorScheme.primary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     );
@@ -189,9 +332,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
         return Colors.blue.shade700;
       case HistoryAction.rowAdd:
       case HistoryAction.categoryAdd:
+      case HistoryAction.importExcel:
         return Colors.teal.shade700;
       case HistoryAction.rowDelete:
         return Colors.red.shade400;
+      case HistoryAction.undo:
+        return Colors.purple.shade700;
     }
   }
 
@@ -211,6 +357,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
         return Icons.create_new_folder_outlined;
       case HistoryAction.rowDelete:
         return Icons.delete_outline;
+      case HistoryAction.importExcel:
+        return Icons.upload_file;
+      case HistoryAction.undo:
+        return Icons.undo;
     }
   }
 
@@ -230,6 +380,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
         return 'ROW -';
       case HistoryAction.categoryAdd:
         return 'SIZE +';
+      case HistoryAction.importExcel:
+        return 'IMPORT';
+      case HistoryAction.undo:
+        return 'UNDO';
     }
   }
 }

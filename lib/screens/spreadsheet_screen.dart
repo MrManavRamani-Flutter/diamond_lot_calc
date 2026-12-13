@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 import '../models/lot_models.dart';
 import '../state/app_state.dart';
 import '../utils/formatters.dart';
@@ -49,6 +51,23 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
   double _zoomScale = 0.85;
   final ScrollController _verticalCtrl = ScrollController();
   final ScrollController _horizontalCtrl = ScrollController();
+  final Map<String, GlobalKey> _categoryKeys = {};
+
+  GlobalKey _keyForCategory(String catId) =>
+      _categoryKeys.putIfAbsent(catId, () => GlobalKey());
+
+  Future<void> _jumpToCategory(String catId) async {
+    final key = _categoryKeys[catId];
+    final ctx = key?.currentContext;
+    if (ctx != null) {
+      await Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOutCubic,
+        alignment: 0.05,
+      );
+    }
+  }
 
   @override
   void dispose() {
@@ -211,6 +230,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
             ? widget.appState.settings.lot4Name
             : widget.appState.settings.lot3Name,
         currentLot: isRemove ? row.lot4 : row.lot3,
+        rowTotalCts: row.totalCts,
         settings: widget.appState.settings,
         isRemove: isRemove,
         onApply: (cts, rs) {
@@ -356,46 +376,81 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: theme.dividerColor),
               ),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.zoom_in,
-                      size: 18, color: theme.colorScheme.primary),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    icon: const Icon(Icons.remove_circle_outline, size: 20),
-                    tooltip: 'Zoom Out',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: _zoomOut,
-                  ),
-                  InkWell(
-                    onTap: _resetZoom,
-                    borderRadius: BorderRadius.circular(6),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 4),
-                      child: Text(
-                        '${(_zoomScale * 100).round()}%',
-                        style: TextStyle(
-                          fontSize: settings.fontSize - 1,
-                          fontWeight: FontWeight.bold,
-                          color: theme.colorScheme.primary,
+                  Row(
+                    children: [
+                      Icon(Icons.zoom_in,
+                          size: 18, color: theme.colorScheme.primary),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        icon: const Icon(Icons.remove_circle_outline, size: 20),
+                        tooltip: 'Zoom Out',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _zoomOut,
+                      ),
+                      InkWell(
+                        onTap: _resetZoom,
+                        borderRadius: BorderRadius.circular(6),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 4),
+                          child: Text(
+                            '${(_zoomScale * 100).round()}%',
+                            style: TextStyle(
+                              fontSize: settings.fontSize - 1,
+                              fontWeight: FontWeight.bold,
+                              color: theme.colorScheme.primary,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
+                      IconButton(
+                        icon: const Icon(Icons.add_circle_outline, size: 20),
+                        tooltip: 'Zoom In',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _zoomIn,
+                      ),
+                      const Spacer(),
+                      FilledButton.tonalIcon(
+                        onPressed: _addCategoryDialog,
+                        icon: const Icon(Icons.add, size: 16),
+                        label: const Text('Add Size'),
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                    ],
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.add_circle_outline, size: 20),
-                    tooltip: 'Zoom In',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: _zoomIn,
-                  ),
-                  const Spacer(),
-                  FilledButton.tonalIcon(
-                    onPressed: _addCategoryDialog,
-                    icon: const Icon(Icons.add, size: 16),
-                    label: const Text('Add Size'),
-                    style: FilledButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
+                  const SizedBox(height: 4),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        Text(
+                          'Jump: ',
+                          style: TextStyle(
+                            fontSize: settings.fontSize - 2,
+                            color: theme.hintColor,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        ...state.categories.map((c) => Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: ActionChip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(
+                                  c.name,
+                                  style: TextStyle(
+                                    fontSize: settings.fontSize - 2,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                onPressed: () => _jumpToCategory(c.id),
+                              ),
+                            )),
+                      ],
                     ),
                   ),
                 ],
@@ -455,6 +510,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     _SummaryColumnMetrics mSum,
   ) {
     return Column(
+      key: _keyForCategory(cat.id),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildGroupHeaderRow(
@@ -536,6 +592,22 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     );
   }
 
+  String _buildSummaryShareText(AppState state, AppSettings settings) {
+    final grandCts = state.grandTotalCts;
+    final buf = StringBuffer();
+    buf.writeln('*Diamond Lot Calc — Summary*');
+    buf.writeln('─────────────────────');
+    for (final c in state.categories) {
+      final share = grandCts == 0 ? 0.0 : (c.totalCts / grandCts);
+      buf.writeln(
+          '• ${c.name}: ${AppFormatters.formatCts(c.totalCts, settings)} Cts | Avg ${AppFormatters.formatRate(c.avgRs, settings)} | ${AppFormatters.formatAmt(c.totalAmt, settings)} (${AppFormatters.formatPercent(share)})');
+    }
+    buf.writeln('─────────────────────');
+    buf.writeln(
+        '*GRAND TOTAL:* ${AppFormatters.formatCts(grandCts, settings)} Cts | Avg ${AppFormatters.formatRate(state.grandAvgRs, settings)} | ${AppFormatters.formatAmt(state.grandTotalAmt, settings)}');
+    return buf.toString();
+  }
+
   Widget _buildGrandSummaryCard(
     AppState state,
     AppSettings settings,
@@ -557,12 +629,40 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
                 Icon(Icons.table_chart,
                     size: 18, color: theme.colorScheme.primary),
                 const SizedBox(width: 6),
-                Text(
-                  'Grand Summary (All Sizes)',
-                  style: TextStyle(
-                    fontSize: fs,
-                    fontWeight: FontWeight.bold,
+                Expanded(
+                  child: Text(
+                    'Grand Summary (All Sizes)',
+                    style: TextStyle(
+                      fontSize: fs,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.copy, size: 18),
+                  tooltip: 'Copy Summary',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () async {
+                    final text = _buildSummaryShareText(state, settings);
+                    await Clipboard.setData(ClipboardData(text: text));
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                            content: Text('Summary copied for WhatsApp!')),
+                      );
+                    }
+                  },
+                ),
+                IconButton(
+                  icon: const Icon(Icons.share, size: 18),
+                  tooltip: 'Share Summary (WhatsApp)',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () {
+                    final text = _buildSummaryShareText(state, settings);
+                    SharePlus.instance.share(
+                      ShareParams(text: text, subject: 'Diamond Lot Summary'),
+                    );
+                  },
                 ),
               ],
             ),
@@ -881,49 +981,66 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
           decoration: BoxDecoration(
             border: Border(right: BorderSide(color: theme.dividerColor)),
           ),
-          child: Row(
-            children: [
-              SizedBox(
-                width: m.ctsW,
-                child: Text(
-                  hasVal ? AppFormatters.formatCts(lot.cts, settings) : '-',
-                  textAlign: TextAlign.right,
-                  softWrap: false,
-                  style: TextStyle(
-                    fontSize: fs - (1 * _zoomScale),
-                    color: hasVal ? null : theme.hintColor,
+          child: hasVal
+              ? Row(
+                  children: [
+                    SizedBox(
+                      width: m.ctsW,
+                      child: Text(
+                        AppFormatters.formatCts(lot.cts, settings),
+                        textAlign: TextAlign.right,
+                        softWrap: false,
+                        style: TextStyle(fontSize: fs - (1 * _zoomScale)),
+                      ),
+                    ),
+                    SizedBox(width: gap),
+                    SizedBox(
+                      width: m.rsW,
+                      child: Text(
+                        AppFormatters.formatRate(lot.rs, settings),
+                        textAlign: TextAlign.right,
+                        softWrap: false,
+                        style: TextStyle(fontSize: fs - (1 * _zoomScale)),
+                      ),
+                    ),
+                    SizedBox(width: gap),
+                    SizedBox(
+                      width: m.amtW,
+                      child: Text(
+                        AppFormatters.formatAmt(lot.amt, settings),
+                        textAlign: TextAlign.right,
+                        softWrap: false,
+                        style: TextStyle(
+                          fontSize: fs - (1 * _zoomScale),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              : Center(
+                  child: Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 8 * _zoomScale,
+                      vertical: 2 * _zoomScale,
+                    ),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.primary.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(4 * _zoomScale),
+                      border: Border.all(
+                        color: theme.colorScheme.primary.withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: Text(
+                      '+ Enter',
+                      style: TextStyle(
+                        fontSize: (fs - 2).clamp(7.0, 14.0),
+                        fontWeight: FontWeight.w600,
+                        color: theme.colorScheme.primary,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-              SizedBox(width: gap),
-              SizedBox(
-                width: m.rsW,
-                child: Text(
-                  hasVal ? AppFormatters.formatRate(lot.rs, settings) : '-',
-                  textAlign: TextAlign.right,
-                  softWrap: false,
-                  style: TextStyle(
-                    fontSize: fs - (1 * _zoomScale),
-                    color: hasVal ? null : theme.hintColor,
-                  ),
-                ),
-              ),
-              SizedBox(width: gap),
-              SizedBox(
-                width: m.amtW,
-                child: Text(
-                  hasVal ? AppFormatters.formatAmt(lot.amt, settings) : '-',
-                  textAlign: TextAlign.right,
-                  softWrap: false,
-                  style: TextStyle(
-                    fontSize: fs - (1 * _zoomScale),
-                    fontWeight: hasVal ? FontWeight.w600 : FontWeight.normal,
-                    color: hasVal ? null : theme.hintColor,
-                  ),
-                ),
-              ),
-            ],
-          ),
         ),
       );
     }

@@ -138,12 +138,16 @@ enum HistoryAction {
   rowAdd,
   rowDelete,
   categoryAdd,
+  importExcel,
+  undo,
 }
 
 class HistoryEntry {
   final String id;
   final DateTime timestamp;
+  final String categoryId;
   final String categoryName;
+  final String? rowId;
   final int? rowSrNo;
   final int? lotIndex;
   final String lotLabel;
@@ -151,12 +155,18 @@ class HistoryEntry {
   final double cts;
   final double rs;
   final double amt;
+  final double? oldCts;
+  final double? oldRs;
+  final double? oldAmt;
+  bool isUndone;
   final String note;
 
   HistoryEntry({
     required this.id,
     required this.timestamp,
+    this.categoryId = '',
     required this.categoryName,
+    this.rowId,
     this.rowSrNo,
     this.lotIndex,
     required this.lotLabel,
@@ -164,13 +174,28 @@ class HistoryEntry {
     this.cts = 0.0,
     this.rs = 0.0,
     this.amt = 0.0,
+    this.oldCts,
+    this.oldRs,
+    this.oldAmt,
+    this.isUndone = false,
     this.note = '',
   });
+
+  bool get canUndo =>
+      !isUndone &&
+      rowId != null &&
+      lotIndex != null &&
+      (action == HistoryAction.entry ||
+          action == HistoryAction.update ||
+          action == HistoryAction.add ||
+          action == HistoryAction.remove);
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'timestamp': timestamp.toIso8601String(),
+        'categoryId': categoryId,
         'categoryName': categoryName,
+        'rowId': rowId,
         'rowSrNo': rowSrNo,
         'lotIndex': lotIndex,
         'lotLabel': lotLabel,
@@ -178,13 +203,19 @@ class HistoryEntry {
         'cts': cts,
         'rs': rs,
         'amt': amt,
+        'oldCts': oldCts,
+        'oldRs': oldRs,
+        'oldAmt': oldAmt,
+        'isUndone': isUndone,
         'note': note,
       };
 
   factory HistoryEntry.fromJson(Map<String, dynamic> json) => HistoryEntry(
         id: json['id'] as String,
         timestamp: DateTime.parse(json['timestamp'] as String),
+        categoryId: (json['categoryId'] as String?) ?? '',
         categoryName: json['categoryName'] as String,
+        rowId: json['rowId'] as String?,
         rowSrNo: json['rowSrNo'] as int?,
         lotIndex: json['lotIndex'] as int?,
         lotLabel: json['lotLabel'] as String,
@@ -195,6 +226,10 @@ class HistoryEntry {
         cts: (json['cts'] as num?)?.toDouble() ?? 0.0,
         rs: (json['rs'] as num?)?.toDouble() ?? 0.0,
         amt: (json['amt'] as num?)?.toDouble() ?? 0.0,
+        oldCts: (json['oldCts'] as num?)?.toDouble(),
+        oldRs: (json['oldRs'] as num?)?.toDouble(),
+        oldAmt: (json['oldAmt'] as num?)?.toDouble(),
+        isUndone: (json['isUndone'] as bool?) ?? false,
         note: (json['note'] as String?) ?? '',
       );
 }

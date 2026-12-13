@@ -31,6 +31,8 @@ class _EditLotDialogState extends State<EditLotDialog> {
 
   double _previewCts = 0.0;
   double _previewRs = 0.0;
+  String? _ctsError;
+  String? _rsError;
 
   @override
   void initState() {
@@ -55,6 +57,8 @@ class _EditLotDialogState extends State<EditLotDialog> {
     setState(() {
       _previewCts = double.tryParse(_ctsCtrl.text.trim()) ?? 0.0;
       _previewRs = double.tryParse(_rsCtrl.text.trim()) ?? 0.0;
+      _ctsError = null;
+      _rsError = null;
     });
   }
 
@@ -63,6 +67,31 @@ class _EditLotDialogState extends State<EditLotDialog> {
     _ctsCtrl.dispose();
     _rsCtrl.dispose();
     super.dispose();
+  }
+
+  void _save() {
+    final cText = _ctsCtrl.text.trim();
+    final rText = _rsCtrl.text.trim();
+    final cts = cText.isEmpty ? 0.0 : double.tryParse(cText);
+    final rs = rText.isEmpty ? 0.0 : double.tryParse(rText);
+
+    String? cErr;
+    String? rErr;
+    if (cts == null || (!widget.allowNegativeCts && cts < 0)) {
+      cErr = 'Enter valid Cts';
+    }
+    if (rs == null || rs < 0) {
+      rErr = 'Enter valid Rate (>= 0)';
+    }
+    if (cErr != null || rErr != null) {
+      setState(() {
+        _ctsError = cErr;
+        _rsError = rErr;
+      });
+      return;
+    }
+
+    Navigator.of(context).pop({'cts': cts!, 'rs': rs!});
   }
 
   @override
@@ -77,65 +106,76 @@ class _EditLotDialogState extends State<EditLotDialog> {
         '${widget.categoryName} • Row #${widget.rowSrNo}\n${widget.lotName}',
         style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
       ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _ctsCtrl,
-            autofocus: true,
-            keyboardType: TextInputType.numberWithOptions(
-              decimal: true,
-              signed: widget.allowNegativeCts,
-            ),
-            textInputAction: TextInputAction.next,
-            onTapOutside: (_) =>
-                FocusManager.instance.primaryFocus?.unfocus(),
-            inputFormatters: [FilteringTextInputFormatter.allow(regex)],
-            decoration: const InputDecoration(
-              labelText: 'Carats (Cts)',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _rsCtrl,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            textInputAction: TextInputAction.done,
-            onTapOutside: (_) =>
-                FocusManager.instance.primaryFocus?.unfocus(),
-            inputFormatters: [
-              FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
-            ],
-            decoration: InputDecoration(
-              labelText: 'Rate (${widget.settings.currencySymbol} / Ct)',
-              border: const OutlineInputBorder(),
-            ),
-            onSubmitted: (_) => _save(),
-          ),
-          const SizedBox(height: 14),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.4),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text('Calculated Amt:',
-                    style: TextStyle(fontWeight: FontWeight.w600)),
-                Text(
-                  AppFormatters.formatAmt(previewAmt, widget.settings),
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                  ),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 400),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: _ctsCtrl,
+                autofocus: true,
+                keyboardType: TextInputType.numberWithOptions(
+                  decimal: true,
+                  signed: widget.allowNegativeCts,
                 ),
-              ],
-            ),
+                textInputAction: TextInputAction.next,
+                onTapOutside: (_) =>
+                    FocusManager.instance.primaryFocus?.unfocus(),
+                inputFormatters: [FilteringTextInputFormatter.allow(regex)],
+                decoration: InputDecoration(
+                  labelText: 'Carats (Cts)',
+                  errorText: _ctsError,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _rsCtrl,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                textInputAction: TextInputAction.done,
+                onTapOutside: (_) =>
+                    FocusManager.instance.primaryFocus?.unfocus(),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
+                ],
+                decoration: InputDecoration(
+                  labelText: 'Rate (${widget.settings.currencySymbol} / Ct)',
+                  errorText: _rsError,
+                  border: const OutlineInputBorder(),
+                ),
+                onSubmitted: (_) => _save(),
+              ),
+              const SizedBox(height: 14),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .primaryContainer
+                      .withValues(alpha: 0.4),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Calculated Amt:',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
+                    Text(
+                      AppFormatters.formatAmt(previewAmt, widget.settings),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
       actions: [
         TextButton(
@@ -178,11 +218,4 @@ class _EditLotDialogState extends State<EditLotDialog> {
       ],
     );
   }
-
-  void _save() {
-    final cts = double.tryParse(_ctsCtrl.text.trim()) ?? 0.0;
-    final rs = double.tryParse(_rsCtrl.text.trim()) ?? 0.0;
-    Navigator.of(context).pop({'cts': cts, 'rs': rs});
-  }
 }
-
