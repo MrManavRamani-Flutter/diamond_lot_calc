@@ -307,7 +307,7 @@ class ExportService {
     return filePath;
   }
 
-  static Future<void> exportPdf(AppState state) async {
+  static Future<Uint8List> buildPdfBytes(AppState state) async {
     final settings = state.settings;
     final doc = pw.Document();
     final grandCts = state.grandTotalCts;
@@ -417,8 +417,30 @@ class ExportService {
       ),
     );
 
+    return doc.save();
+  }
+
+  static Future<String> sharePdf(AppState state) async {
+    final bytes = await buildPdfBytes(state);
+    final dir = await getApplicationDocumentsDirectory();
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final filePath = '${dir.path}/Lot_Report_$ts.pdf';
+    final file = File(filePath);
+    await file.writeAsBytes(bytes, flush: true);
+
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(filePath)],
+        subject: 'Diamond Lot Valuation Report (PDF)',
+      ),
+    );
+    return filePath;
+  }
+
+  static Future<void> exportPdf(AppState state) async {
+    final bytes = await buildPdfBytes(state);
     await Printing.layoutPdf(
-      onLayout: (format) async => doc.save(),
+      onLayout: (format) async => bytes,
       name: 'Lot_Calculation_Report.pdf',
     );
   }

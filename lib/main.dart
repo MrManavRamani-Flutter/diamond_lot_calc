@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'screens/history_screen.dart';
+import 'screens/pdf_preview_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/splash_screen.dart';
 import 'screens/spreadsheet_screen.dart';
@@ -110,19 +111,12 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Future<void> _handlePdfExport() async {
-    if (_exporting) return;
-    setState(() => _exporting = true);
-    try {
-      await ExportService.exportPdf(widget.appState);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('PDF export failed: $e')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _exporting = false);
-    }
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PdfPreviewScreen(appState: widget.appState),
+      ),
+    );
   }
 
   void _selectTab(int idx) {
