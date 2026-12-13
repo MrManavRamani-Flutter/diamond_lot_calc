@@ -78,3 +78,4 @@ Is file me **App Store Connect** par app upload karne ke liye saari zaroori deta
    *(Ya Xcode me `open ios/Runner.xcworkspace` → `Product → Archive` → `Distribute App → App Store Connect`.)*
 4. Generated `.ipa` (`build/ios/ipa/diamond_lot_calc.ipa`) ko **Transporter** app ya Xcode Organizer se upload karein.
 5. App Store Connect me screenshots (iPhone 6.7" / 6.5" & iPad 13" if iPad enabled) add karke **Submit for Review** click karein!
+
