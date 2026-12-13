@@ -45,7 +45,7 @@ class ActionLotCell extends StatelessWidget {
       width: width,
       padding: EdgeInsets.symmetric(
         horizontal: 6 * zoomScale,
-        vertical: 5 * zoomScale,
+        vertical: 3 * zoomScale,
       ),
       decoration: BoxDecoration(
         color: bgTint,
@@ -120,14 +120,14 @@ class ActionLotCell extends StatelessWidget {
           // Clear +Add / -Remove pill button
           Material(
             color: accentColor,
-            borderRadius: BorderRadius.circular(5 * zoomScale),
+            borderRadius: BorderRadius.circular(4 * zoomScale),
             child: InkWell(
               onTap: onActionTap,
-              borderRadius: BorderRadius.circular(5 * zoomScale),
+              borderRadius: BorderRadius.circular(4 * zoomScale),
               child: Padding(
                 padding: EdgeInsets.symmetric(
-                  horizontal: 8 * zoomScale,
-                  vertical: 5 * zoomScale,
+                  horizontal: 7 * zoomScale,
+                  vertical: 3 * zoomScale,
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,

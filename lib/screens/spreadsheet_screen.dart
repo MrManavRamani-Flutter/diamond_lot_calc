@@ -877,7 +877,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
         child: Container(
           width: m.totalW,
           padding: EdgeInsets.symmetric(
-              horizontal: 6 * _zoomScale, vertical: 7 * _zoomScale),
+              horizontal: 6 * _zoomScale, vertical: 3 * _zoomScale),
           decoration: BoxDecoration(
             border: Border(right: BorderSide(color: theme.dividerColor)),
           ),
@@ -929,7 +929,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     }
 
     return Container(
-      constraints: BoxConstraints(minHeight: 40 * _zoomScale),
+      constraints: BoxConstraints(minHeight: 26 * _zoomScale),
       decoration: BoxDecoration(
         color: rowBg,
         border: Border(bottom: BorderSide(color: theme.dividerColor)),
@@ -1039,13 +1039,19 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
             ),
             SizedBox(
               width: delW,
-              child: IconButton(
-                icon: Icon(Icons.close, size: 16 * _zoomScale),
-                padding: EdgeInsets.zero,
-                tooltip: 'Delete Row',
-                onPressed: cat.rows.length <= 1
+              child: InkWell(
+                onTap: cat.rows.length <= 1
                     ? null
                     : () => _confirmDeleteRow(cat, row),
+                child: Center(
+                  child: Icon(
+                    Icons.close,
+                    size: 15 * _zoomScale,
+                    color: cat.rows.length <= 1
+                        ? theme.disabledColor
+                        : theme.iconTheme.color,
+                  ),
+                ),
               ),
             ),
           ],
