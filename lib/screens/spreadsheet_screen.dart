@@ -723,16 +723,26 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
                     }
                   },
                 ),
-                IconButton(
-                  icon: const Icon(Icons.share, size: 18),
-                  tooltip: 'Share Summary (WhatsApp)',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () {
-                    final text = _buildSummaryShareText(state, settings);
-                    SharePlus.instance.share(
-                      ShareParams(text: text, subject: 'Diamond Lot Summary'),
-                    );
-                  },
+                Builder(
+                  builder: (btnCtx) => IconButton(
+                    icon: const Icon(Icons.share, size: 18),
+                    tooltip: 'Share Summary (WhatsApp)',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      final box = btnCtx.findRenderObject() as RenderBox?;
+                      final origin = box != null
+                          ? (box.localToGlobal(Offset.zero) & box.size)
+                          : const Rect.fromLTWH(0, 0, 100, 100);
+                      final text = _buildSummaryShareText(state, settings);
+                      SharePlus.instance.share(
+                        ShareParams(
+                          text: text,
+                          subject: 'Diamond Lot Summary',
+                          sharePositionOrigin: origin,
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ],
             ),
