@@ -1,0 +1,285 @@
+import 'package:flutter/material.dart';
+
+class SubLotData {
+  double cts;
+  double rs;
+  double amt;
+
+  SubLotData({
+    this.cts = 0.0,
+    this.rs = 0.0,
+    this.amt = 0.0,
+  });
+
+  /// Effective weighted average rate when amt is accumulated across multiple entries.
+  double get effectiveRs => cts == 0.0 ? 0.0 : (amt / cts);
+
+  Map<String, dynamic> toJson() => {
+        'cts': cts,
+        'rs': rs,
+        'amt': amt,
+      };
+
+  factory SubLotData.fromJson(Map<String, dynamic> json) {
+    final cts = (json['cts'] as num?)?.toDouble() ?? 0.0;
+    final rs = (json['rs'] as num?)?.toDouble() ?? 0.0;
+    final amt = (json['amt'] as num?)?.toDouble() ?? (cts * rs);
+    return SubLotData(cts: cts, rs: rs, amt: amt);
+  }
+
+  SubLotData copy() => SubLotData(cts: cts, rs: rs, amt: amt);
+}
+
+class SheetRowData {
+  final String id;
+  int srNo;
+  SubLotData lot1;
+  SubLotData lot2;
+  SubLotData lot3; // + Add lot
+  SubLotData lot4; // - Remove lot (stored as negative cts/amt when deducted)
+
+  SheetRowData({
+    required this.id,
+    required this.srNo,
+    SubLotData? lot1,
+    SubLotData? lot2,
+    SubLotData? lot3,
+    SubLotData? lot4,
+  })  : lot1 = lot1 ?? SubLotData(),
+        lot2 = lot2 ?? SubLotData(),
+        lot3 = lot3 ?? SubLotData(),
+        lot4 = lot4 ?? SubLotData();
+
+  double get totalCts => lot1.cts + lot2.cts + lot3.cts + lot4.cts;
+  double get totalAmt => lot1.amt + lot2.amt + lot3.amt + lot4.amt;
+  double get avgRs => totalCts == 0.0 ? 0.0 : (totalAmt / totalCts);
+
+  SubLotData getLot(int index) {
+    switch (index) {
+      case 1:
+        return lot1;
+      case 2:
+        return lot2;
+      case 3:
+        return lot3;
+      case 4:
+        return lot4;
+      default:
+        throw RangeError.value(index, 'lotIndex', 'Must be 1..4');
+    }
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'srNo': srNo,
+        'lot1': lot1.toJson(),
+        'lot2': lot2.toJson(),
+        'lot3': lot3.toJson(),
+        'lot4': lot4.toJson(),
+      };
+
+  factory SheetRowData.fromJson(Map<String, dynamic> json) => SheetRowData(
+        id: json['id'] as String,
+        srNo: json['srNo'] as int,
+        lot1: SubLotData.fromJson(json['lot1'] as Map<String, dynamic>),
+        lot2: SubLotData.fromJson(json['lot2'] as Map<String, dynamic>),
+        lot3: SubLotData.fromJson(json['lot3'] as Map<String, dynamic>),
+        lot4: SubLotData.fromJson(json['lot4'] as Map<String, dynamic>),
+      );
+}
+
+class SizeCategory {
+  final String id;
+  String name;
+  List<SheetRowData> rows;
+
+  SizeCategory({
+    required this.id,
+    required this.name,
+    required this.rows,
+  });
+
+  double sumLotCts(int lotIndex) =>
+      rows.fold(0.0, (sum, r) => sum + r.getLot(lotIndex).cts);
+
+  double sumLotAmt(int lotIndex) =>
+      rows.fold(0.0, (sum, r) => sum + r.getLot(lotIndex).amt);
+
+  double avgLotRs(int lotIndex) {
+    final c = sumLotCts(lotIndex);
+    final a = sumLotAmt(lotIndex);
+    return c == 0.0 ? 0.0 : (a / c);
+  }
+
+  double get totalCts => rows.fold(0.0, (sum, r) => sum + r.totalCts);
+  double get totalAmt => rows.fold(0.0, (sum, r) => sum + r.totalAmt);
+  double get avgRs => totalCts == 0.0 ? 0.0 : (totalAmt / totalCts);
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'rows': rows.map((r) => r.toJson()).toList(),
+      };
+
+  factory SizeCategory.fromJson(Map<String, dynamic> json) => SizeCategory(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        rows: (json['rows'] as List<dynamic>)
+            .map((e) => SheetRowData.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+}
+
+enum HistoryAction {
+  entry,
+  update,
+  add,
+  remove,
+  rowAdd,
+  rowDelete,
+  categoryAdd,
+}
+
+class HistoryEntry {
+  final String id;
+  final DateTime timestamp;
+  final String categoryName;
+  final int? rowSrNo;
+  final int? lotIndex;
+  final String lotLabel;
+  final HistoryAction action;
+  final double cts;
+  final double rs;
+  final double amt;
+  final String note;
+
+  HistoryEntry({
+    required this.id,
+    required this.timestamp,
+    required this.categoryName,
+    this.rowSrNo,
+    this.lotIndex,
+    required this.lotLabel,
+    required this.action,
+    this.cts = 0.0,
+    this.rs = 0.0,
+    this.amt = 0.0,
+    this.note = '',
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'timestamp': timestamp.toIso8601String(),
+        'categoryName': categoryName,
+        'rowSrNo': rowSrNo,
+        'lotIndex': lotIndex,
+        'lotLabel': lotLabel,
+        'action': action.name,
+        'cts': cts,
+        'rs': rs,
+        'amt': amt,
+        'note': note,
+      };
+
+  factory HistoryEntry.fromJson(Map<String, dynamic> json) => HistoryEntry(
+        id: json['id'] as String,
+        timestamp: DateTime.parse(json['timestamp'] as String),
+        categoryName: json['categoryName'] as String,
+        rowSrNo: json['rowSrNo'] as int?,
+        lotIndex: json['lotIndex'] as int?,
+        lotLabel: json['lotLabel'] as String,
+        action: HistoryAction.values.firstWhere(
+          (e) => e.name == json['action'],
+          orElse: () => HistoryAction.entry,
+        ),
+        cts: (json['cts'] as num?)?.toDouble() ?? 0.0,
+        rs: (json['rs'] as num?)?.toDouble() ?? 0.0,
+        amt: (json['amt'] as num?)?.toDouble() ?? 0.0,
+        note: (json['note'] as String?) ?? '',
+      );
+}
+
+enum AppThemePreset {
+  excelGreen('Excel Green', Color(0xFF1D6F42)),
+  classicBlue('Classic Blue', Color(0xFF1565C0)),
+  royalIndigo('Royal Indigo', Color(0xFF3949AB)),
+  warmAmber('Warm Amber', Color(0xFFD97706)),
+  tealSlate('Teal Slate', Color(0xFF0F766E));
+
+  final String label;
+  final Color seedColor;
+  const AppThemePreset(this.label, this.seedColor);
+}
+
+class AppSettings {
+  String currencyCode; // 'INR' or 'USD'
+  int ctsDecimals; // 2 or 3
+  int rateDecimals; // 0 or 2
+  double fontSize; // 12.0 to 20.0
+  AppThemePreset themePreset;
+  bool isDarkMode;
+  String lot1Name;
+  String lot2Name;
+  String lot3Name;
+  String lot4Name;
+
+  AppSettings({
+    this.currencyCode = 'INR',
+    this.ctsDecimals = 2,
+    this.rateDecimals = 0,
+    this.fontSize = 14.0,
+    this.themePreset = AppThemePreset.excelGreen,
+    this.isDarkMode = false,
+    this.lot1Name = 'Lot 1 (Entry)',
+    this.lot2Name = 'Lot 2 (Entry)',
+    this.lot3Name = 'Lot 3 (+ Add)',
+    this.lot4Name = 'Lot 4 (- Remove)',
+  });
+
+  String get currencySymbol => currencyCode == 'USD' ? '\$' : '₹';
+
+  String getLotName(int index) {
+    switch (index) {
+      case 1:
+        return lot1Name;
+      case 2:
+        return lot2Name;
+      case 3:
+        return lot3Name;
+      case 4:
+        return lot4Name;
+      default:
+        return 'Lot $index';
+    }
+  }
+
+  Map<String, dynamic> toJson() => {
+        'currencyCode': currencyCode,
+        'ctsDecimals': ctsDecimals,
+        'rateDecimals': rateDecimals,
+        'fontSize': fontSize,
+        'themePreset': themePreset.name,
+        'isDarkMode': isDarkMode,
+        'lot1Name': lot1Name,
+        'lot2Name': lot2Name,
+        'lot3Name': lot3Name,
+        'lot4Name': lot4Name,
+      };
+
+  factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
+        currencyCode: (json['currencyCode'] as String?) ?? 'INR',
+        ctsDecimals: (json['ctsDecimals'] as int?) ?? 2,
+        rateDecimals: (json['rateDecimals'] as int?) ?? 0,
+        fontSize: ((json['fontSize'] as num?)?.toDouble() ?? 14.0).clamp(12.0, 20.0),
+        themePreset: AppThemePreset.values.firstWhere(
+          (e) => e.name == json['themePreset'],
+          orElse: () => AppThemePreset.excelGreen,
+        ),
+        isDarkMode: (json['isDarkMode'] as bool?) ?? false,
+        lot1Name: (json['lot1Name'] as String?) ?? 'Lot 1 (Entry)',
+        lot2Name: (json['lot2Name'] as String?) ?? 'Lot 2 (Entry)',
+        lot3Name: (json['lot3Name'] as String?) ?? 'Lot 3 (+ Add)',
+        lot4Name: (json['lot4Name'] as String?) ?? 'Lot 4 (- Remove)',
+      );
+}
+
