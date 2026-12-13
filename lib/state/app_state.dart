@@ -628,6 +628,42 @@ class AppState extends ChangeNotifier {
     return true;
   }
 
+  Future<void> importCategories(
+    List<SizeCategory> imported,
+    String fileName, {
+    bool asNewSheet = true,
+  }) async {
+    if (imported.isEmpty) return;
+    final cleanName = fileName.replaceAll(RegExp(r'\.xlsx$', caseSensitive: false), '');
+    if (asNewSheet) {
+      _sheets.add(
+        SavedLotSheet(
+          id: 'sheet_${DateTime.now().microsecondsSinceEpoch}',
+          name: cleanName.isEmpty ? 'Imported Sheet' : cleanName,
+          categories: imported,
+        ),
+      );
+      _activeSheetIndex = _sheets.length - 1;
+    } else {
+      activeSheet.categories = imported;
+    }
+
+    _addHistory(
+      HistoryEntry(
+        id: _uid(),
+        timestamp: DateTime.now(),
+        categoryName: 'All',
+        lotLabel: 'Excel Import',
+        action: HistoryAction.importExcel,
+        cts: grandTotalCts,
+        amt: grandTotalAmt,
+        note: 'Imported "$fileName" (${imported.length} sizes)',
+      ),
+    );
+    notifyListeners();
+    await _saveAll();
+  }
+
   Future<void> resetToBlank() async {
     activeSheet.categories = _buildBlankCategories();
     notifyListeners();

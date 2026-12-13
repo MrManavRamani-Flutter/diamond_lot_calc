@@ -1,9 +1,12 @@
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'models/lot_models.dart';
 import 'screens/history_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/splash_screen.dart';
 import 'screens/spreadsheet_screen.dart';
+import 'services/excel_service.dart';
 import 'state/app_state.dart';
 import 'utils/formatters.dart';
 
@@ -87,6 +90,95 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _tabIndex = 0;
+  bool _busy = false;
+
+  Future<void> _handleExcelExport() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final path = await ExcelService.exportExcel(context, widget.appState);
+      if (path != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Excel saved:\n$path')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Excel export failed: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _handleExcelImport() async {
+    if (_busy) return;
+    try {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['xlsx'],
+      );
+      if (files.isEmpty) return;
+      final file = files.first;
+      if (file.path == null) return;
+      final bytes = await File(file.path!).readAsBytes();
+      final parsed = ExcelService.parseExcelBytes(bytes);
+      if (parsed.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+                content: Text('No valid lot tables found in this .xlsx file')),
+          );
+        }
+        return;
+      }
+
+      if (!mounted) return;
+      final choice = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Import Excel Data'),
+          content: Text(
+            'Found ${parsed.length} size tables (${parsed.map((c) => c.name).join(', ')}) in "${file.name}".',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            OutlinedButton(
+              onPressed: () => Navigator.of(ctx).pop('replace'),
+              child: const Text('Replace Current'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop('new'),
+              child: const Text('Open as New Sheet'),
+            ),
+          ],
+        ),
+      );
+      if (choice == null) return;
+      await widget.appState.importCategories(
+        parsed,
+        file.name,
+        asNewSheet: choice == 'new',
+      );
+      if (mounted) {
+        setState(() => _tabIndex = 0);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Imported "${file.name}" successfully!')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Import failed: $e')),
+        );
+      }
+    }
+  }
 
   void _selectTab(int idx) {
     setState(() => _tabIndex = idx);
@@ -210,6 +302,27 @@ class _HomeShellState extends State<HomeShell> {
       appBar: AppBar(
         title: Text(titles[_tabIndex]),
         actions: [
+          if (_busy)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 14),
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            )
+          else ...[
+            IconButton(
+              icon: const Icon(Icons.upload_file_outlined),
+              tooltip: 'Import Excel (.xlsx)',
+              onPressed: _handleExcelImport,
+            ),
+            IconButton(
+              icon: const Icon(Icons.file_download_outlined),
+              tooltip: 'Export Excel (.xlsx)',
+              onPressed: _handleExcelExport,
+            ),
+          ],
           if (_tabIndex == 0 && state.sheets.length > 1)
             PopupMenuButton<int>(
               icon: const Icon(Icons.layers_outlined),
@@ -315,6 +428,22 @@ class _HomeShellState extends State<HomeShell> {
                 title: const Text('Settings'),
                 selected: _tabIndex == 2,
                 onTap: () => _selectTab(2),
+              ),
+              ListTile(
+                leading: const Icon(Icons.upload_file_outlined),
+                title: const Text('Import Excel (.xlsx)'),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  _handleExcelImport();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.file_download_outlined),
+                title: const Text('Export Excel (.xlsx)'),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  _handleExcelExport();
+                },
               ),
               const Divider(),
               Padding(

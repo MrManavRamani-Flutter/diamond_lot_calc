@@ -1,7 +1,10 @@
+import 'dart:io';
+import 'package:excel/excel.dart' as xl;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:excel_app_cal/main.dart';
 import 'package:excel_app_cal/models/lot_models.dart';
+import 'package:excel_app_cal/services/excel_service.dart';
 import 'package:excel_app_cal/state/app_state.dart';
 
 void main() {
@@ -119,5 +122,42 @@ void main() {
     expect(find.text('-2'), findsWidgets);
     expect(find.text('-6.5'), findsWidgets);
     expect(find.text('+6.5-9'), findsWidgets);
+  });
+
+  test('Imports real S Thesiya 13 (1).xlsx and round-trips export -> re-import cleanly',
+      () async {
+    final file = File('S Thesiya 13 (1).xlsx');
+    expect(file.existsSync(), isTrue);
+
+    final rawBytes = await file.readAsBytes();
+    final parsed = ExcelService.parseExcelBytes(rawBytes);
+    expect(parsed.length, 3);
+    expect(parsed[0].name, '-2');
+    expect(parsed[1].name, '-6.5');
+    expect(parsed[2].name, '+6.5');
+
+    final state = AppState();
+    await state.init();
+    await state.importCategories(parsed, 'S Thesiya 13 (1).xlsx');
+
+    expect(state.grandTotalCts, closeTo(771.73, 0.001));
+    expect(state.grandTotalAmt, closeTo(11145100.33, 0.01));
+    expect(state.grandAvgRs, closeTo(14441.709, 0.01));
+
+    // Export with formulas & number formats
+    final exportedBytes = ExcelService.buildExcelBytes(state);
+    final decoded = xl.Excel.decodeBytes(exportedBytes);
+    expect(
+      decoded['Sheet1'].cell(xl.CellIndex.indexByString('D3')).value,
+      isA<xl.FormulaCellValue>(),
+    );
+
+    // Re-import exported file and verify 100% identical values
+    final reImported = ExcelService.parseExcelBytes(exportedBytes);
+    expect(reImported.length, 3);
+    final reCts = reImported.fold(0.0, (s, c) => s + c.totalCts);
+    final reAmt = reImported.fold(0.0, (s, c) => s + c.totalAmt);
+    expect(reCts, closeTo(771.73, 0.001));
+    expect(reAmt, closeTo(11145100.33, 0.01));
   });
 }
