@@ -309,8 +309,24 @@ class ExportService {
 
   static Future<Uint8List> buildPdfBytes(AppState state) async {
     final settings = state.settings;
-    final doc = pw.Document();
+    pw.Font? regularFont;
+    pw.Font? boldFont;
+    try {
+      regularFont = await PdfGoogleFonts.notoSansRegular();
+      boldFont = await PdfGoogleFonts.notoSansBold();
+    } catch (_) {
+      // Offline fallback if font cannot be fetched
+    }
+
+    final doc = pw.Document(
+      theme: (regularFont != null && boldFont != null)
+          ? pw.ThemeData.withFont(base: regularFont, bold: boldFont)
+          : null,
+    );
     final grandCts = state.grandTotalCts;
+
+    String pdfText(String text) =>
+        regularFont != null ? text : text.replaceAll('₹', 'Rs.');
 
     doc.addPage(
       pw.MultiPage(
@@ -346,16 +362,16 @@ class ExportService {
                 return [
                   c.name,
                   AppFormatters.formatCts(c.totalCts, settings),
-                  AppFormatters.formatRate(c.avgRs, settings),
-                  AppFormatters.formatAmt(c.totalAmt, settings),
+                  pdfText(AppFormatters.formatRate(c.avgRs, settings)),
+                  pdfText(AppFormatters.formatAmt(c.totalAmt, settings)),
                   AppFormatters.formatPercent(share),
                 ];
               }),
               [
                 'GRAND TOTAL',
                 AppFormatters.formatCts(grandCts, settings),
-                AppFormatters.formatRate(state.grandAvgRs, settings),
-                AppFormatters.formatAmt(state.grandTotalAmt, settings),
+                pdfText(AppFormatters.formatRate(state.grandAvgRs, settings)),
+                pdfText(AppFormatters.formatAmt(state.grandTotalAmt, settings)),
                 '100.00%',
               ],
             ],
@@ -390,13 +406,17 @@ class ExportService {
                 data: [
                   ...nonZeroRows.map((r) => [
                         '${r.srNo}',
-                        '${AppFormatters.formatCts(r.lot1.cts, settings)} (${AppFormatters.formatAmt(r.lot1.amt, settings)})',
-                        '${AppFormatters.formatCts(r.lot2.cts, settings)} (${AppFormatters.formatAmt(r.lot2.amt, settings)})',
-                        '${AppFormatters.formatCts(r.lot3.cts, settings)} (${AppFormatters.formatAmt(r.lot3.amt, settings)})',
-                        '${AppFormatters.formatCts(r.lot4.cts, settings)} (${AppFormatters.formatAmt(r.lot4.amt, settings)})',
+                        pdfText(
+                            '${AppFormatters.formatCts(r.lot1.cts, settings)} (${AppFormatters.formatAmt(r.lot1.amt, settings)})'),
+                        pdfText(
+                            '${AppFormatters.formatCts(r.lot2.cts, settings)} (${AppFormatters.formatAmt(r.lot2.amt, settings)})'),
+                        pdfText(
+                            '${AppFormatters.formatCts(r.lot3.cts, settings)} (${AppFormatters.formatAmt(r.lot3.amt, settings)})'),
+                        pdfText(
+                            '${AppFormatters.formatCts(r.lot4.cts, settings)} (${AppFormatters.formatAmt(r.lot4.amt, settings)})'),
                         AppFormatters.formatCts(r.totalCts, settings),
-                        AppFormatters.formatRate(r.avgRs, settings),
-                        AppFormatters.formatAmt(r.totalAmt, settings),
+                        pdfText(AppFormatters.formatRate(r.avgRs, settings)),
+                        pdfText(AppFormatters.formatAmt(r.totalAmt, settings)),
                       ]),
                   [
                     'TOT',
@@ -405,8 +425,8 @@ class ExportService {
                     AppFormatters.formatCts(cat.sumLotCts(3), settings),
                     AppFormatters.formatCts(cat.sumLotCts(4), settings),
                     AppFormatters.formatCts(cat.totalCts, settings),
-                    AppFormatters.formatRate(cat.avgRs, settings),
-                    AppFormatters.formatAmt(cat.totalAmt, settings),
+                    pdfText(AppFormatters.formatRate(cat.avgRs, settings)),
+                    pdfText(AppFormatters.formatAmt(cat.totalAmt, settings)),
                   ],
                 ],
               ),
