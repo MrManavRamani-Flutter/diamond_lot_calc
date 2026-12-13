@@ -158,6 +158,8 @@ class HistoryEntry {
   final double? oldCts;
   final double? oldRs;
   final double? oldAmt;
+  final Map<String, dynamic>? deletedRowJson;
+  final int? deletedRowIndex;
   bool isUndone;
   final String note;
 
@@ -177,18 +179,21 @@ class HistoryEntry {
     this.oldCts,
     this.oldRs,
     this.oldAmt,
+    this.deletedRowJson,
+    this.deletedRowIndex,
     this.isUndone = false,
     this.note = '',
   });
 
   bool get canUndo =>
       !isUndone &&
-      rowId != null &&
-      lotIndex != null &&
-      (action == HistoryAction.entry ||
-          action == HistoryAction.update ||
-          action == HistoryAction.add ||
-          action == HistoryAction.remove);
+      ((rowId != null &&
+              lotIndex != null &&
+              (action == HistoryAction.entry ||
+                  action == HistoryAction.update ||
+                  action == HistoryAction.add ||
+                  action == HistoryAction.remove)) ||
+          (action == HistoryAction.rowDelete && deletedRowJson != null));
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -206,6 +211,8 @@ class HistoryEntry {
         'oldCts': oldCts,
         'oldRs': oldRs,
         'oldAmt': oldAmt,
+        'deletedRowJson': deletedRowJson,
+        'deletedRowIndex': deletedRowIndex,
         'isUndone': isUndone,
         'note': note,
       };
@@ -229,8 +236,43 @@ class HistoryEntry {
         oldCts: (json['oldCts'] as num?)?.toDouble(),
         oldRs: (json['oldRs'] as num?)?.toDouble(),
         oldAmt: (json['oldAmt'] as num?)?.toDouble(),
+        deletedRowJson: json['deletedRowJson'] as Map<String, dynamic>?,
+        deletedRowIndex: json['deletedRowIndex'] as int?,
         isUndone: (json['isUndone'] as bool?) ?? false,
         note: (json['note'] as String?) ?? '',
+      );
+}
+
+class SavedLotSheet {
+  final String id;
+  String name;
+  List<SizeCategory> categories;
+  List<HistoryEntry> history;
+
+  SavedLotSheet({
+    required this.id,
+    required this.name,
+    required this.categories,
+    List<HistoryEntry>? history,
+  }) : history = history ?? [];
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'categories': categories.map((c) => c.toJson()).toList(),
+        'history': history.map((h) => h.toJson()).toList(),
+      };
+
+  factory SavedLotSheet.fromJson(Map<String, dynamic> json) => SavedLotSheet(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        categories: (json['categories'] as List<dynamic>)
+            .map((e) => SizeCategory.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        history: (json['history'] as List<dynamic>?)
+                ?.map((e) => HistoryEntry.fromJson(e as Map<String, dynamic>))
+                .toList() ??
+            [],
       );
 }
 

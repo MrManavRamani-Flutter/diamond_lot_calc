@@ -4,31 +4,36 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/lot_models.dart';
 
 class AppState extends ChangeNotifier {
-  static const _categoriesKey = 'excel_app_cal_categories_v1';
-  static const _historyKey = 'excel_app_cal_history_v1';
+  static const _sheetsKey = 'excel_app_cal_sheets_v2';
+  static const _activeSheetIdxKey = 'excel_app_cal_active_sheet_idx_v2';
+  static const _legacyCategoriesKey = 'excel_app_cal_categories_v1';
+  static const _legacyHistoryKey = 'excel_app_cal_history_v1';
   static const _settingsKey = 'excel_app_cal_settings_v1';
 
-  List<SizeCategory> _categories = [];
-  List<HistoryEntry> _history = [];
+  List<SavedLotSheet> _sheets = [];
+  int _activeSheetIndex = 0;
   AppSettings _settings = AppSettings();
   bool _isLoaded = false;
 
-  List<SizeCategory> get categories => _categories;
-  List<HistoryEntry> get history => _history;
+  List<SavedLotSheet> get sheets => _sheets;
+  int get activeSheetIndex => _activeSheetIndex;
+  SavedLotSheet get activeSheet => _sheets[_activeSheetIndex];
+  List<SizeCategory> get categories => activeSheet.categories;
+  List<HistoryEntry> get history => activeSheet.history;
   AppSettings get settings => _settings;
   bool get isLoaded => _isLoaded;
 
   double get grandTotalCts =>
-      _categories.fold(0.0, (sum, c) => sum + c.totalCts);
+      categories.fold(0.0, (sum, c) => sum + c.totalCts);
 
   double get grandTotalAmt =>
-      _categories.fold(0.0, (sum, c) => sum + c.totalAmt);
+      categories.fold(0.0, (sum, c) => sum + c.totalAmt);
 
   double get grandAvgRs =>
       grandTotalCts == 0.0 ? 0.0 : (grandTotalAmt / grandTotalCts);
 
   String _uid() =>
-      '${DateTime.now().microsecondsSinceEpoch}_${_history.length}';
+      '${DateTime.now().microsecondsSinceEpoch}_${history.length}';
 
   Future<void> init() async {
     if (_isLoaded) return;
@@ -43,29 +48,50 @@ class AppState extends ChangeNotifier {
       } catch (_) {}
     }
 
-    final catRaw = prefs.getString(_categoriesKey);
-    if (catRaw != null) {
+    final sheetsRaw = prefs.getString(_sheetsKey);
+    if (sheetsRaw != null) {
       try {
-        final decoded = jsonDecode(catRaw) as List<dynamic>;
-        _categories = decoded
-            .map((e) => SizeCategory.fromJson(e as Map<String, dynamic>))
+        final decoded = jsonDecode(sheetsRaw) as List<dynamic>;
+        _sheets = decoded
+            .map((e) => SavedLotSheet.fromJson(e as Map<String, dynamic>))
             .toList();
       } catch (_) {}
     }
 
-    if (_categories.isEmpty) {
-      _categories = _buildBlankCategories();
+    // Migrate legacy single-sheet v1 data if present
+    if (_sheets.isEmpty) {
+      List<SizeCategory> legacyCats = [];
+      List<HistoryEntry> legacyHist = [];
+      final catRaw = prefs.getString(_legacyCategoriesKey);
+      if (catRaw != null) {
+        try {
+          legacyCats = (jsonDecode(catRaw) as List<dynamic>)
+              .map((e) => SizeCategory.fromJson(e as Map<String, dynamic>))
+              .toList();
+        } catch (_) {}
+      }
+      final histRaw = prefs.getString(_legacyHistoryKey);
+      if (histRaw != null) {
+        try {
+          legacyHist = (jsonDecode(histRaw) as List<dynamic>)
+              .map((e) => HistoryEntry.fromJson(e as Map<String, dynamic>))
+              .toList();
+        } catch (_) {}
+      }
+      _sheets = [
+        SavedLotSheet(
+          id: 'sheet_default',
+          name: 'Main Sheet',
+          categories:
+              legacyCats.isNotEmpty ? legacyCats : _buildBlankCategories(),
+          history: legacyHist,
+        ),
+      ];
     }
 
-    final histRaw = prefs.getString(_historyKey);
-    if (histRaw != null) {
-      try {
-        final decoded = jsonDecode(histRaw) as List<dynamic>;
-        _history = decoded
-            .map((e) => HistoryEntry.fromJson(e as Map<String, dynamic>))
-            .toList();
-      } catch (_) {}
-    }
+    final savedIdx = prefs.getInt(_activeSheetIdxKey) ?? 0;
+    _activeSheetIndex =
+        (savedIdx >= 0 && savedIdx < _sheets.length) ? savedIdx : 0;
 
     _isLoaded = true;
     notifyListeners();
@@ -74,22 +100,70 @@ class AppState extends ChangeNotifier {
   Future<void> _saveAll() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
-      _categoriesKey,
-      jsonEncode(_categories.map((c) => c.toJson()).toList()),
+      _sheetsKey,
+      jsonEncode(_sheets.map((s) => s.toJson()).toList()),
     );
-    await prefs.setString(
-      _historyKey,
-      jsonEncode(_history.map((h) => h.toJson()).toList()),
-    );
+    await prefs.setInt(_activeSheetIdxKey, _activeSheetIndex);
     await prefs.setString(_settingsKey, jsonEncode(_settings.toJson()));
   }
 
   void _addHistory(HistoryEntry entry) {
-    _history.insert(0, entry);
+    activeSheet.history.insert(0, entry);
   }
 
+  // --- Multi-Sheet Management ---
+
+  Future<void> createSheet(String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return;
+    _sheets.add(
+      SavedLotSheet(
+        id: 'sheet_${DateTime.now().microsecondsSinceEpoch}',
+        name: trimmed,
+        categories: _buildBlankCategories(),
+      ),
+    );
+    _activeSheetIndex = _sheets.length - 1;
+    notifyListeners();
+    await _saveAll();
+  }
+
+  Future<void> switchSheet(int index) async {
+    if (index < 0 || index >= _sheets.length) return;
+    _activeSheetIndex = index;
+    notifyListeners();
+    await _saveAll();
+  }
+
+  Future<void> renameSheet(String sheetId, String newName) async {
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty) return;
+    for (final s in _sheets) {
+      if (s.id == sheetId) {
+        s.name = trimmed;
+        break;
+      }
+    }
+    notifyListeners();
+    await _saveAll();
+  }
+
+  Future<void> deleteSheet(String sheetId) async {
+    if (_sheets.length <= 1) return;
+    final idx = _sheets.indexWhere((s) => s.id == sheetId);
+    if (idx == -1) return;
+    _sheets.removeAt(idx);
+    if (_activeSheetIndex >= _sheets.length) {
+      _activeSheetIndex = _sheets.length - 1;
+    }
+    notifyListeners();
+    await _saveAll();
+  }
+
+  // --- Category & Row Lookup ---
+
   SizeCategory? _findCategory(String catId) {
-    for (final c in _categories) {
+    for (final c in categories) {
       if (c.id == catId) return c;
     }
     return null;
@@ -152,7 +226,7 @@ class AppState extends ChangeNotifier {
     await _saveAll();
   }
 
-  /// Lot 3: + Add (adds to accumulated Cts & Amt, clears input field on UI)
+  /// Lot 3: + Add
   Future<void> addToLot3({
     required String categoryId,
     required String rowId,
@@ -199,7 +273,7 @@ class AppState extends ChangeNotifier {
     await _saveAll();
   }
 
-  /// Lot 4: - Remove (subtracts from row total, clears input field on UI)
+  /// Lot 4: - Remove
   Future<void> removeFromLot4({
     required String categoryId,
     required String rowId,
@@ -246,7 +320,7 @@ class AppState extends ChangeNotifier {
     await _saveAll();
   }
 
-  /// Direct edit/reset for Lot 3 or Lot 4 if user wants to correct a value
+  /// Direct edit/reset for Lot 3 or Lot 4
   Future<void> updateAccumulatedLotDirect({
     required String categoryId,
     required String rowId,
@@ -261,6 +335,8 @@ class AppState extends ChangeNotifier {
 
     final lot = row.getLot(lotIndex);
     final oldCts = lot.cts;
+    final oldRs = lot.rs;
+    final oldAmt = lot.amt;
     lot.cts = cts;
     lot.rs = rs;
     lot.amt = cts * rs;
@@ -269,7 +345,9 @@ class AppState extends ChangeNotifier {
       HistoryEntry(
         id: _uid(),
         timestamp: DateTime.now(),
+        categoryId: cat.id,
         categoryName: cat.name,
+        rowId: row.id,
         rowSrNo: row.srNo,
         lotIndex: lotIndex,
         lotLabel: _settings.getLotName(lotIndex),
@@ -277,6 +355,9 @@ class AppState extends ChangeNotifier {
         cts: cts,
         rs: rs,
         amt: lot.amt,
+        oldCts: oldCts,
+        oldRs: oldRs,
+        oldAmt: oldAmt,
         note:
             'Manual edit from ${oldCts.toStringAsFixed(_settings.ctsDecimals)} Cts',
       ),
@@ -289,8 +370,9 @@ class AppState extends ChangeNotifier {
   Future<void> addRow(String categoryId) async {
     final cat = _findCategory(categoryId);
     if (cat == null) return;
-    final nextSr =
-        cat.rows.isEmpty ? 1 : (cat.rows.map((r) => r.srNo).reduce((a, b) => a > b ? a : b) + 1);
+    final nextSr = cat.rows.isEmpty
+        ? 1
+        : (cat.rows.map((r) => r.srNo).reduce((a, b) => a > b ? a : b) + 1);
     cat.rows.add(
       SheetRowData(
         id: '${categoryId}_row_${DateTime.now().microsecondsSinceEpoch}',
@@ -302,6 +384,7 @@ class AppState extends ChangeNotifier {
       HistoryEntry(
         id: _uid(),
         timestamp: DateTime.now(),
+        categoryId: cat.id,
         categoryName: cat.name,
         rowSrNo: nextSr,
         lotLabel: 'Row',
@@ -320,6 +403,7 @@ class AppState extends ChangeNotifier {
     final idx = cat.rows.indexWhere((r) => r.id == rowId);
     if (idx == -1) return;
     final removed = cat.rows.removeAt(idx);
+    final snapshot = removed.toJson();
     for (int i = 0; i < cat.rows.length; i++) {
       cat.rows[i].srNo = i + 1;
     }
@@ -328,12 +412,16 @@ class AppState extends ChangeNotifier {
       HistoryEntry(
         id: _uid(),
         timestamp: DateTime.now(),
+        categoryId: cat.id,
         categoryName: cat.name,
+        rowId: removed.id,
         rowSrNo: removed.srNo,
         lotLabel: 'Row',
         action: HistoryAction.rowDelete,
         cts: removed.totalCts,
         amt: removed.totalAmt,
+        deletedRowJson: snapshot,
+        deletedRowIndex: idx,
         note: 'Deleted Sr. No. ${removed.srNo}',
       ),
     );
@@ -346,7 +434,7 @@ class AppState extends ChangeNotifier {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return;
     final id = 'cat_${DateTime.now().microsecondsSinceEpoch}';
-    _categories.add(
+    categories.add(
       SizeCategory(
         id: id,
         name: trimmed,
@@ -361,6 +449,7 @@ class AppState extends ChangeNotifier {
       HistoryEntry(
         id: _uid(),
         timestamp: DateTime.now(),
+        categoryId: id,
         categoryName: trimmed,
         lotLabel: 'Category',
         action: HistoryAction.categoryAdd,
@@ -383,8 +472,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> deleteCategory(String categoryId) async {
-    if (_categories.length <= 1) return;
-    _categories.removeWhere((c) => c.id == categoryId);
+    if (categories.length <= 1) return;
+    categories.removeWhere((c) => c.id == categoryId);
     notifyListeners();
     await _saveAll();
   }
@@ -396,7 +485,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> clearHistory() async {
-    _history.clear();
+    activeSheet.history.clear();
     notifyListeners();
     await _saveAll();
   }
@@ -405,17 +494,49 @@ class AppState extends ChangeNotifier {
     if (!entry.canUndo) return false;
     final cat = _findCategory(entry.categoryId);
     if (cat == null) return false;
+
+    if (entry.action == HistoryAction.rowDelete &&
+        entry.deletedRowJson != null) {
+      final restored = SheetRowData.fromJson(entry.deletedRowJson!);
+      final insertIdx =
+          (entry.deletedRowIndex ?? cat.rows.length).clamp(0, cat.rows.length);
+      cat.rows.insert(insertIdx, restored);
+      for (int i = 0; i < cat.rows.length; i++) {
+        cat.rows[i].srNo = i + 1;
+      }
+      entry.isUndone = true;
+      _addHistory(
+        HistoryEntry(
+          id: _uid(),
+          timestamp: DateTime.now(),
+          categoryId: cat.id,
+          categoryName: cat.name,
+          rowSrNo: restored.srNo,
+          lotLabel: 'Row',
+          action: HistoryAction.undo,
+          cts: restored.totalCts,
+          amt: restored.totalAmt,
+          note: 'Restored deleted Row #${restored.srNo}',
+        ),
+      );
+      notifyListeners();
+      await _saveAll();
+      return true;
+    }
+
+    if (entry.rowId == null || entry.lotIndex == null) return false;
     final row = _findRow(cat, entry.rowId!);
     if (row == null) return false;
 
     final lot = row.getLot(entry.lotIndex!);
     if (entry.action == HistoryAction.add ||
         entry.action == HistoryAction.remove) {
-      // Revert delta
       lot.cts -= entry.cts;
       lot.amt -= entry.amt;
       lot.rs = lot.effectiveRs;
-    } else if (entry.oldCts != null && entry.oldRs != null && entry.oldAmt != null) {
+    } else if (entry.oldCts != null &&
+        entry.oldRs != null &&
+        entry.oldAmt != null) {
       lot.cts = entry.oldCts!;
       lot.rs = entry.oldRs!;
       lot.amt = entry.oldAmt!;
@@ -445,46 +566,8 @@ class AppState extends ChangeNotifier {
     return true;
   }
 
-  Future<void> importCategories(
-    List<SizeCategory> imported,
-    String fileName,
-  ) async {
-    if (imported.isEmpty) return;
-    _categories = imported;
-    _addHistory(
-      HistoryEntry(
-        id: _uid(),
-        timestamp: DateTime.now(),
-        categoryName: 'All',
-        lotLabel: 'Excel Import',
-        action: HistoryAction.importExcel,
-        cts: grandTotalCts,
-        amt: grandTotalAmt,
-        note: 'Imported "$fileName" (${imported.length} sizes)',
-      ),
-    );
-    notifyListeners();
-    await _saveAll();
-  }
-
-  Future<void> loadSampleData() async {
-    _categories = _buildSampleCategories();
-    _addHistory(
-      HistoryEntry(
-        id: _uid(),
-        timestamp: DateTime.now(),
-        categoryName: 'All',
-        lotLabel: 'System',
-        action: HistoryAction.entry,
-        note: 'Loaded S Thesiya 13 (1) sample data',
-      ),
-    );
-    notifyListeners();
-    await _saveAll();
-  }
-
   Future<void> resetToBlank() async {
-    _categories = _buildBlankCategories();
+    activeSheet.categories = _buildBlankCategories();
     notifyListeners();
     await _saveAll();
   }
@@ -505,61 +588,4 @@ class AppState extends ChangeNotifier {
       ),
     );
   }
-
-  /// Pre-seeded with exact values from `S Thesiya 13 (1).xlsx`
-  static List<SizeCategory> _buildSampleCategories() {
-    final minus2Rows = List.generate(10, (i) {
-      if (i == 0) {
-        return SheetRowData(
-          id: 'm2_r0',
-          srNo: 1,
-          lot1: SubLotData(cts: 100.33, rs: 10001, amt: 100.33 * 10001),
-          lot2: SubLotData(cts: 100.20, rs: 15000, amt: 100.20 * 15000),
-        );
-      } else if (i == 1) {
-        return SheetRowData(
-          id: 'm2_r1',
-          srNo: 2,
-          lot1: SubLotData(cts: 200.20, rs: 12000, amt: 200.20 * 12000),
-          lot2: SubLotData(cts: 300.30, rs: 17000, amt: 300.30 * 17000),
-        );
-      }
-      return SheetRowData(id: 'm2_r$i', srNo: i + 1);
-    });
-
-    final minus65Rows = List.generate(10, (i) {
-      if (i == 0) {
-        return SheetRowData(
-          id: 'm65_r0',
-          srNo: 1,
-          lot1: SubLotData(cts: 20.20, rs: 18000, amt: 20.20 * 18000),
-        );
-      }
-      return SheetRowData(id: 'm65_r$i', srNo: i + 1);
-    });
-
-    final plus65Rows = List.generate(10, (i) {
-      if (i == 0) {
-        return SheetRowData(
-          id: 'p65_r0',
-          srNo: 1,
-          lot1: SubLotData(cts: 30.30, rs: 16000, amt: 30.30 * 16000),
-        );
-      } else if (i == 1) {
-        return SheetRowData(
-          id: 'p65_r1',
-          srNo: 2,
-          lot1: SubLotData(cts: 20.20, rs: 14000, amt: 20.20 * 14000),
-        );
-      }
-      return SheetRowData(id: 'p65_r$i', srNo: i + 1);
-    });
-
-    return [
-      SizeCategory(id: 'cat_minus2', name: '-2', rows: minus2Rows),
-      SizeCategory(id: 'cat_minus65', name: '-6.5', rows: minus65Rows),
-      SizeCategory(id: 'cat_plus65', name: '+6.5-9', rows: plus65Rows),
-    ];
-  }
 }
-

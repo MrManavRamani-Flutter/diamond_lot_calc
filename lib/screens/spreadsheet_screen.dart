@@ -76,7 +76,16 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     super.dispose();
   }
 
-  /// Dynamically measures longest Cts, Rate, and Amt strings so no cell ever ellipsizes.
+  double _measureText(String text, TextStyle style) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      maxLines: 1,
+      textDirection: TextDirection.ltr,
+    )..layout();
+    return painter.width;
+  }
+
+  /// Dynamically measures longest Cts, Rate, and Amt strings with TextPainter so no cell ever ellipsizes.
   ({
     _LotColumnMetrics lot1,
     _LotColumnMetrics lot2,
@@ -88,42 +97,68 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     AppSettings settings,
     double fs,
   ) {
-    final charW = (fs * 0.65).clamp(6.0, 22.0);
     final gap = 6.0 * _zoomScale;
-    final hPad = (14.0 * _zoomScale) + 2.0; // padding + 1px border safety
+    final hPad = (14.0 * _zoomScale) + 2.0;
+    final valStyle = TextStyle(
+      fontSize: fs - (1 * _zoomScale),
+      fontWeight: FontWeight.w700,
+    );
+    final rateStyle = TextStyle(
+      fontSize: fs - (1 * _zoomScale),
+      fontWeight: FontWeight.w600,
+    );
 
     _LotColumnMetrics measureLot(int lotIdx, {double extraBtnW = 0.0}) {
-      int maxCtsLen = 5; // "0.00"
-      int maxRsLen = 6; // "₹0"
-      int maxAmtLen = 8; // "₹0"
+      double ctsW = _measureText('000.00', rateStyle) + 6;
+      double rsW = _measureText('${settings.currencySymbol}00,000', rateStyle) + 6;
+      double amtW = _measureText('${settings.currencySymbol}0,00,000', valStyle) + 8;
 
       for (final cat in categories) {
-        final totCtsStr =
-            AppFormatters.formatCts(cat.sumLotCts(lotIdx), settings);
-        final avgRsStr =
-            'Avg: ${AppFormatters.formatRate(cat.avgLotRs(lotIdx), settings)}';
-        final totAmtStr =
-            AppFormatters.formatAmt(cat.sumLotAmt(lotIdx), settings);
-        maxCtsLen = math.max(maxCtsLen, totCtsStr.length);
-        maxRsLen = math.max(maxRsLen, avgRsStr.length);
-        maxAmtLen = math.max(maxAmtLen, totAmtStr.length);
+        ctsW = math.max(
+            ctsW,
+            _measureText(
+                    AppFormatters.formatCts(cat.sumLotCts(lotIdx), settings),
+                    valStyle) +
+                6);
+        rsW = math.max(
+            rsW,
+            _measureText(
+                    'Avg: ${AppFormatters.formatRate(cat.avgLotRs(lotIdx), settings)}',
+                    rateStyle) +
+                6);
+        amtW = math.max(
+            amtW,
+            _measureText(
+                    AppFormatters.formatAmt(cat.sumLotAmt(lotIdx), settings),
+                    valStyle) +
+                8);
 
         for (final row in cat.rows) {
           final l = row.getLot(lotIdx);
           if (l.cts != 0.0 || l.amt != 0.0) {
-            maxCtsLen = math.max(
-                maxCtsLen, AppFormatters.formatCts(l.cts, settings).length);
-            maxRsLen = math.max(maxRsLen,
-                AppFormatters.formatRate(l.effectiveRs, settings).length);
-            maxAmtLen = math.max(
-                maxAmtLen, AppFormatters.formatAmt(l.amt, settings).length);
+            ctsW = math.max(
+                ctsW,
+                _measureText(
+                        AppFormatters.formatCts(l.cts, settings), rateStyle) +
+                    6);
+            rsW = math.max(
+                rsW,
+                _measureText(
+                        AppFormatters.formatRate(l.effectiveRs, settings),
+                        rateStyle) +
+                    6);
+            amtW = math.max(
+                amtW,
+                _measureText(
+                        AppFormatters.formatAmt(l.amt, settings), valStyle) +
+                    8);
           }
         }
       }
 
-      final ctsW = math.max(52.0 * _zoomScale, maxCtsLen * charW + 4);
-      final rsW = math.max(58.0 * _zoomScale, maxRsLen * charW + 4);
-      final amtW = math.max(76.0 * _zoomScale, maxAmtLen * charW + 6);
+      ctsW = math.max(52.0 * _zoomScale, ctsW);
+      rsW = math.max(58.0 * _zoomScale, rsW);
+      amtW = math.max(76.0 * _zoomScale, amtW);
       final totalW = ctsW + rsW + amtW + (gap * 2) + hPad + extraBtnW;
 
       return _LotColumnMetrics(
@@ -135,30 +170,49 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     }
 
     // Measure Row Summary block
-    int sumCtsLen = 6;
-    int sumAvgLen = 8;
-    int sumAmtLen = 10;
+    double sCtsW = _measureText('000.00', valStyle) + 6;
+    double sAvgW = _measureText('${settings.currencySymbol}00,000', rateStyle) + 6;
+    double sAmtW = _measureText('${settings.currencySymbol}0,00,000', valStyle) + 8;
 
     for (final cat in categories) {
-      sumCtsLen = math.max(
-          sumCtsLen, AppFormatters.formatCts(cat.totalCts, settings).length);
-      sumAvgLen = math.max(
-          sumAvgLen, AppFormatters.formatRate(cat.avgRs, settings).length);
-      sumAmtLen = math.max(
-          sumAmtLen, AppFormatters.formatAmt(cat.totalAmt, settings).length);
+      sCtsW = math.max(
+          sCtsW,
+          _measureText(
+                  AppFormatters.formatCts(cat.totalCts, settings), valStyle) +
+              6);
+      sAvgW = math.max(
+          sAvgW,
+          _measureText(
+                  AppFormatters.formatRate(cat.avgRs, settings), valStyle) +
+              6);
+      sAmtW = math.max(
+          sAmtW,
+          _measureText(
+                  AppFormatters.formatAmt(cat.totalAmt, settings), valStyle) +
+              8);
       for (final row in cat.rows) {
-        sumCtsLen = math.max(
-            sumCtsLen, AppFormatters.formatCts(row.totalCts, settings).length);
-        sumAvgLen = math.max(
-            sumAvgLen, AppFormatters.formatRate(row.avgRs, settings).length);
-        sumAmtLen = math.max(
-            sumAmtLen, AppFormatters.formatAmt(row.totalAmt, settings).length);
+        sCtsW = math.max(
+            sCtsW,
+            _measureText(
+                    AppFormatters.formatCts(row.totalCts, settings),
+                    rateStyle) +
+                6);
+        sAvgW = math.max(
+            sAvgW,
+            _measureText(
+                    AppFormatters.formatRate(row.avgRs, settings), rateStyle) +
+                6);
+        sAmtW = math.max(
+            sAmtW,
+            _measureText(
+                    AppFormatters.formatAmt(row.totalAmt, settings), valStyle) +
+                8);
       }
     }
 
-    final sCtsW = math.max(56.0 * _zoomScale, sumCtsLen * charW + 4);
-    final sAvgW = math.max(66.0 * _zoomScale, sumAvgLen * charW + 4);
-    final sAmtW = math.max(88.0 * _zoomScale, sumAmtLen * charW + 6);
+    sCtsW = math.max(56.0 * _zoomScale, sCtsW);
+    sAvgW = math.max(66.0 * _zoomScale, sAvgW);
+    sAmtW = math.max(88.0 * _zoomScale, sAmtW);
     final sPctW = 38.0 * _zoomScale;
     final sTotalW =
         sCtsW + sAvgW + sAmtW + sPctW + (gap * 3) + (18.0 * _zoomScale) + 2.0;
@@ -281,6 +335,62 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     );
     if (confirmed == true) {
       await widget.appState.deleteRow(cat.id, row.id);
+    }
+  }
+
+  Future<void> _renameCategoryDialog(SizeCategory cat) async {
+    final ctrl = TextEditingController(text: cat.name);
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Rename Size Category'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(border: OutlineInputBorder()),
+          onSubmitted: (v) => Navigator.of(ctx).pop(v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (newName != null && newName.trim().isNotEmpty) {
+      await widget.appState.renameCategory(cat.id, newName);
+    }
+  }
+
+  Future<void> _confirmDeleteCategory(SizeCategory cat) async {
+    if (widget.appState.categories.length <= 1) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete "${cat.name}"?'),
+        content: const Text(
+            'All rows inside this size category will be removed.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirm == true) {
+      await widget.appState.deleteCategory(cat.id);
     }
   }
 
@@ -514,6 +624,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildGroupHeaderRow(
+          cat,
           settings,
           theme,
           fs,
@@ -524,7 +635,6 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
           m4.totalW,
           mSum.totalW,
           delW,
-          cat.name,
         ),
         _buildSubHeaderRow(
           settings,
@@ -757,6 +867,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
   }
 
   Widget _buildGroupHeaderRow(
+    SizeCategory cat,
     AppSettings settings,
     ThemeData theme,
     double fs,
@@ -767,7 +878,6 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     double w4,
     double wSum,
     double delW,
-    String catName,
   ) {
     final headerBg = theme.colorScheme.primary;
     final headerFg = theme.colorScheme.onPrimary;
@@ -796,13 +906,42 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
 
     return Row(
       children: [
-        box(srW, catName),
+        InkWell(
+          onTap: () => _renameCategoryDialog(cat),
+          child: box(srW, cat.name),
+        ),
         box(w1, settings.lot1Name),
         box(w2, settings.lot2Name),
         box(w3, settings.lot3Name, bg: Colors.green.shade800),
         box(w4, settings.lot4Name, bg: Colors.red.shade800),
-        box(wSum, 'Row Summary ($catName)'),
-        box(delW, ''),
+        box(wSum, 'Row Summary (${cat.name})'),
+        Container(
+          width: delW,
+          height: 30 * _zoomScale,
+          color: headerBg,
+          child: PopupMenuButton<String>(
+            padding: EdgeInsets.zero,
+            icon: Icon(Icons.more_vert,
+                size: 16 * _zoomScale, color: headerFg),
+            tooltip: 'Category Options',
+            onSelected: (val) {
+              if (val == 'rename') {
+                _renameCategoryDialog(cat);
+              } else if (val == 'delete') {
+                _confirmDeleteCategory(cat);
+              }
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'rename', child: Text('Rename Size')),
+              if (widget.appState.categories.length > 1)
+                const PopupMenuItem(
+                  value: 'delete',
+                  child:
+                      Text('Delete Size', style: TextStyle(color: Colors.red)),
+                ),
+            ],
+          ),
+        ),
       ],
     );
   }

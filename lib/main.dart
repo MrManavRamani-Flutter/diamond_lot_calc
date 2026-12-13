@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
+import 'models/lot_models.dart';
 import 'screens/history_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/splash_screen.dart';
 import 'screens/spreadsheet_screen.dart';
 import 'state/app_state.dart';
+import 'utils/formatters.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -91,20 +93,150 @@ class _HomeShellState extends State<HomeShell> {
     Navigator.of(context).pop();
   }
 
+  Future<void> _createSheetDialog() async {
+    final ctrl = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('New Sheet / Kapan'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Sheet Name (e.g. Kapan 101)',
+            border: OutlineInputBorder(),
+          ),
+          onSubmitted: (v) => Navigator.of(ctx).pop(v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
+            child: const Text('Create'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (name != null && name.trim().isNotEmpty) {
+      await widget.appState.createSheet(name);
+      if (mounted) {
+        setState(() => _tabIndex = 0);
+        if (Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
+        }
+      }
+    }
+  }
+
+  Future<void> _renameSheetDialog(SavedLotSheet sheet) async {
+    final ctrl = TextEditingController(text: sheet.name);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Rename Sheet'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(border: OutlineInputBorder()),
+          onSubmitted: (v) => Navigator.of(ctx).pop(v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (name != null && name.trim().isNotEmpty) {
+      await widget.appState.renameSheet(sheet.id, name);
+    }
+  }
+
+  Future<void> _deleteSheetDialog(SavedLotSheet sheet) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete "${sheet.name}"?'),
+        content: const Text(
+            'All categories, entries, and history in this sheet will be permanently deleted.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirm == true) {
+      await widget.appState.deleteSheet(sheet.id);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final state = widget.appState;
     final screens = [
-      SpreadsheetScreen(appState: widget.appState),
-      HistoryScreen(appState: widget.appState),
-      SettingsScreen(appState: widget.appState),
+      SpreadsheetScreen(appState: state),
+      HistoryScreen(appState: state),
+      SettingsScreen(appState: state),
     ];
 
-    final titles = ['Diamond Lot Calc', 'History Log', 'Settings'];
+    final titles = [
+      state.activeSheet.name == 'Main Sheet'
+          ? 'Diamond Lot Calc'
+          : state.activeSheet.name,
+      'History Log',
+      'Settings',
+    ];
     final theme = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(
         title: Text(titles[_tabIndex]),
+        actions: [
+          if (_tabIndex == 0 && state.sheets.length > 1)
+            PopupMenuButton<int>(
+              icon: const Icon(Icons.layers_outlined),
+              tooltip: 'Switch Sheet',
+              onSelected: (idx) => state.switchSheet(idx),
+              itemBuilder: (_) => [
+                for (int i = 0; i < state.sheets.length; i++)
+                  PopupMenuItem(
+                    value: i,
+                    child: Row(
+                      children: [
+                        Icon(
+                          i == state.activeSheetIndex
+                              ? Icons.check_circle
+                              : Icons.circle_outlined,
+                          size: 16,
+                          color: i == state.activeSheetIndex
+                              ? theme.colorScheme.primary
+                              : null,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(state.sheets[i].name),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+        ],
       ),
       drawer: Drawer(
         child: SafeArea(
@@ -141,12 +273,13 @@ class _HomeShellState extends State<HomeShell> {
                             ),
                           ),
                           Text(
-                            'Lot Valuation & Assortment',
+                            'Active: ${state.activeSheet.name}',
                             style: TextStyle(
                               color: theme.colorScheme.onPrimary
                                   .withValues(alpha: 0.85),
                               fontSize: 12,
                             ),
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ],
                       ),
@@ -154,7 +287,7 @@ class _HomeShellState extends State<HomeShell> {
                   ],
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               ListTile(
                 leading: const Icon(Icons.table_view),
                 title: const Text('Excel Sheet'),
@@ -164,12 +297,12 @@ class _HomeShellState extends State<HomeShell> {
               ListTile(
                 leading: const Icon(Icons.history),
                 title: const Text('History Log'),
-                trailing: widget.appState.history.isEmpty
+                trailing: state.history.isEmpty
                     ? null
                     : CircleAvatar(
                         radius: 12,
                         child: Text(
-                          '${widget.appState.history.length}',
+                          '${state.history.length}',
                           style: const TextStyle(fontSize: 11),
                         ),
                       ),
@@ -181,6 +314,86 @@ class _HomeShellState extends State<HomeShell> {
                 title: const Text('Settings'),
                 selected: _tabIndex == 2,
                 onTap: () => _selectTab(2),
+              ),
+              const Divider(),
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Saved Sheets (${state.sheets.length})',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: theme.hintColor,
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: _createSheetDialog,
+                      icon: const Icon(Icons.add, size: 16),
+                      label: const Text('New Sheet'),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: state.sheets.length,
+                  itemBuilder: (ctx, i) {
+                    final s = state.sheets[i];
+                    final isCurrent = i == state.activeSheetIndex;
+                    final cts = s.categories
+                        .fold(0.0, (sum, c) => sum + c.totalCts);
+                    return ListTile(
+                      dense: true,
+                      leading: Icon(
+                        isCurrent
+                            ? Icons.description
+                            : Icons.description_outlined,
+                        color: isCurrent ? theme.colorScheme.primary : null,
+                      ),
+                      title: Text(
+                        s.name,
+                        style: TextStyle(
+                          fontWeight:
+                              isCurrent ? FontWeight.bold : FontWeight.normal,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        '${AppFormatters.formatCts(cts, state.settings)} Cts',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      selected: isCurrent,
+                      onTap: () async {
+                        await state.switchSheet(i);
+                        if (mounted) _selectTab(0);
+                      },
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.edit_outlined, size: 16),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => _renameSheetDialog(s),
+                          ),
+                          if (state.sheets.length > 1)
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline,
+                                  size: 16, color: Colors.red),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => _deleteSheetDialog(s),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
               ),
             ],
           ),

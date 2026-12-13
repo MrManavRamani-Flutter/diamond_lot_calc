@@ -34,6 +34,14 @@ class _EditLotDialogState extends State<EditLotDialog> {
   String? _ctsError;
   String? _rsError;
 
+  String _cleanNumText(double val, {int maxDecimals = 2}) {
+    if (val == 0.0) return '';
+    if ((val - val.roundToDouble()).abs() < 1e-6) {
+      return val.round().toString();
+    }
+    return double.parse(val.toStringAsFixed(maxDecimals)).toString();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -41,12 +49,13 @@ class _EditLotDialogState extends State<EditLotDialog> {
     _previewRs = widget.initialData.effectiveRs;
 
     _ctsCtrl = TextEditingController(
-      text: widget.initialData.cts == 0.0
-          ? ''
-          : widget.initialData.cts.toString(),
+      text: _cleanNumText(
+        widget.initialData.cts,
+        maxDecimals: widget.settings.ctsDecimals,
+      ),
     );
     _rsCtrl = TextEditingController(
-      text: _previewRs == 0.0 ? '' : _previewRs.toString(),
+      text: _cleanNumText(_previewRs, maxDecimals: 2),
     );
 
     _ctsCtrl.addListener(_updatePreview);

@@ -68,6 +68,28 @@ void main() {
     expect(row1.lot4.cts, closeTo(-5.0, 0.001));
     expect(row1.lot4.amt, closeTo(-60000.0, 0.01));
     expect(row1.totalCts, closeTo(205.53, 0.001));
+
+    // Test Row Delete & Undo restore
+    await state.deleteRow(catMinus2.id, row1.id);
+    expect(catMinus2.rows.length, 9);
+    final delEntry = state.history.first;
+    expect(delEntry.action, HistoryAction.rowDelete);
+    expect(delEntry.canUndo, isTrue);
+
+    final rowRestored = await state.undoHistoryEntry(delEntry);
+    expect(rowRestored, isTrue);
+    expect(catMinus2.rows.length, 10);
+    expect(catMinus2.rows[0].totalCts, closeTo(205.53, 0.001));
+
+    // Test Multi-Sheet creation & switching
+    await state.createSheet('Kapan 101');
+    expect(state.sheets.length, 2);
+    expect(state.activeSheet.name, 'Kapan 101');
+    expect(state.grandTotalCts, 0.0);
+
+    await state.switchSheet(0);
+    expect(state.activeSheet.name, 'Main Sheet');
+    expect(state.grandTotalCts, closeTo(205.53, 0.001));
   });
 
   testWidgets('ExcelLotApp renders cleanly without errors', (tester) async {
