@@ -4,6 +4,7 @@ import '../state/app_state.dart';
 import '../utils/formatters.dart';
 import '../widgets/action_lot_cell.dart';
 import '../widgets/edit_lot_dialog.dart';
+import '../widgets/lot_action_dialog.dart';
 
 class SpreadsheetScreen extends StatefulWidget {
   final AppState appState;
@@ -61,6 +62,43 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
         rs: rs,
       );
     }
+  }
+
+  Future<void> _openActionLotDialog(
+    SizeCategory cat,
+    SheetRowData row,
+    bool isRemove,
+  ) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => LotActionDialog(
+        categoryName: cat.name,
+        rowSrNo: row.srNo,
+        lotName: isRemove
+            ? widget.appState.settings.lot4Name
+            : widget.appState.settings.lot3Name,
+        currentLot: isRemove ? row.lot4 : row.lot3,
+        settings: widget.appState.settings,
+        isRemove: isRemove,
+        onApply: (cts, rs) {
+          if (isRemove) {
+            return widget.appState.removeFromLot4(
+              categoryId: cat.id,
+              rowId: row.id,
+              cts: cts,
+              rs: rs,
+            );
+          } else {
+            return widget.appState.addToLot3(
+              categoryId: cat.id,
+              rowId: row.id,
+              cts: cts,
+              rs: rs,
+            );
+          }
+        },
+      ),
+    );
   }
 
   Future<void> _addCategoryDialog() async {
@@ -121,10 +159,10 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     final theme = Theme.of(context);
 
     final fs = settings.fontSize * _zoomScale;
-    final scale = fs / 14.0;
+    final scale = (settings.fontSize / 14.0) * _zoomScale;
     final srW = 46.0 * scale;
     final directLotW = 220.0 * scale;
-    final actionLotW = 240.0 * scale;
+    final actionLotW = 260.0 * scale;
     final totalBlockW = 280.0 * scale;
     final delW = 44.0 * scale;
     final totalGridW =
@@ -453,7 +491,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
 
     Widget box(double w, String text, {Color? bg}) => Container(
           width: w,
-          height: 30,
+          height: 30 * _zoomScale,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: bg ?? headerBg,
@@ -501,8 +539,8 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
 
     Widget triHeader(double w, {bool hasAction = false}) => Container(
           width: w,
-          height: 26,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
+          height: 26 * _zoomScale,
+          padding: EdgeInsets.symmetric(horizontal: 6 * _zoomScale),
           decoration: BoxDecoration(
             color: bg,
             border: Border(
@@ -543,7 +581,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
       children: [
         Container(
           width: srW,
-          height: 26,
+          height: 26 * _zoomScale,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: bg,
@@ -561,8 +599,8 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
         triHeader(actionLotW, hasAction: true),
         Container(
           width: totalBlockW,
-          height: 26,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          height: 26 * _zoomScale,
+          padding: EdgeInsets.symmetric(horizontal: 8 * _zoomScale),
           decoration: BoxDecoration(
             color: bg,
             border: Border(
@@ -608,7 +646,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
         ),
         Container(
           width: delW,
-          height: 26,
+          height: 26 * _zoomScale,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: bg,
@@ -616,7 +654,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
               bottom: BorderSide(color: theme.dividerColor, width: 1.5),
             ),
           ),
-          child: const Icon(Icons.delete_outline, size: 14),
+          child: Icon(Icons.delete_outline, size: 14 * _zoomScale),
         ),
       ],
     );
@@ -647,7 +685,8 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
         onTap: () => _editDirectLot(cat, row, lotIdx),
         child: Container(
           width: directLotW,
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+          padding: EdgeInsets.symmetric(
+              horizontal: 6 * _zoomScale, vertical: 7 * _zoomScale),
           decoration: BoxDecoration(
             border: Border(right: BorderSide(color: theme.dividerColor)),
           ),
@@ -699,7 +738,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     }
 
     return Container(
-      constraints: const BoxConstraints(minHeight: 64),
+      constraints: BoxConstraints(minHeight: 40 * _zoomScale),
       decoration: BoxDecoration(
         color: rowBg,
         border: Border(bottom: BorderSide(color: theme.dividerColor)),
@@ -729,12 +768,8 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
               settings: settings,
               isRemove: false,
               width: actionLotW,
-              onApply: (cts, rs) => widget.appState.addToLot3(
-                categoryId: cat.id,
-                rowId: row.id,
-                cts: cts,
-                rs: rs,
-              ),
+              zoomScale: _zoomScale,
+              onActionTap: () => _openActionLotDialog(cat, row, false),
               onDirectEdit: () => _editDirectLot(cat, row, 3),
             ),
             ActionLotCell(
@@ -743,12 +778,8 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
               settings: settings,
               isRemove: true,
               width: actionLotW,
-              onApply: (cts, rs) => widget.appState.removeFromLot4(
-                categoryId: cat.id,
-                rowId: row.id,
-                cts: cts,
-                rs: rs,
-              ),
+              zoomScale: _zoomScale,
+              onActionTap: () => _openActionLotDialog(cat, row, true),
               onDirectEdit: () => _editDirectLot(cat, row, 4),
             ),
             Container(
@@ -808,7 +839,8 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
             SizedBox(
               width: delW,
               child: IconButton(
-                icon: const Icon(Icons.close, size: 16),
+                icon: Icon(Icons.close, size: 16 * _zoomScale),
+                padding: EdgeInsets.zero,
                 tooltip: 'Delete Row',
                 onPressed: cat.rows.length <= 1
                     ? null
