@@ -1,17 +1,31 @@
-# excel_app_cal
+# Diamond Lot Calc
 
-A new Flutter project.
+Cross-platform Flutter app (**Android, iOS, Windows, macOS**) for diamond lot valuation & assortment with live Excel formulas, History tracking, dynamic Settings, and Excel/PDF export.
 
-## Getting Started
+## GitHub Actions (Auto-Build & Direct Download Setup for All Platforms)
 
-This project is a starting point for a Flutter application.
+Workflow file: [`.github/workflows/build_all_platforms.yml`](.github/workflows/build_all_platforms.yml)
 
-A few resources to get you started if this is your first Flutter project:
+It automatically builds:
+- **Android:** `Diamond_Lot_Calc_Android.apk`
+- **Windows:** `Diamond_Lot_Calc_Windows.zip`
+- **macOS:** `Diamond_Lot_Calc_macOS.zip`
+- **iOS:** `Diamond_Lot_Calc_iOS_Unsigned.ipa`
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+### How to Publish a Release Link to Share with Anyone:
+1. Push your code to GitHub (`git push -u origin main`).
+2. Either:
+   - Go to **GitHub → Actions → Build & Release All Platforms → Run workflow** (with `create_release` checked), **OR**
+   - Push a version tag:
+     ```bash
+     git tag v1.0.0
+     git push origin v1.0.0
+     ```
+3. Open **GitHub → Releases** to get direct download links for all 4 platforms!
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Local CLI Build (macOS / Android / iOS)
+```bash
+chmod +x scripts/build_all.sh
+./scripts/build_all.sh
+```
+All outputs will be saved in `./dist/`.
