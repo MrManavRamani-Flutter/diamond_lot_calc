@@ -14,34 +14,15 @@ class SpreadsheetScreen extends StatefulWidget {
 }
 
 class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
-  int _selectedCategoryIndex = 0;
-  bool _showSummary = false; // Collapsed by default so grid/cards get max space
-  bool _isCardView = true; // Mobile-friendly Card View by default; toggleable to Excel Grid
-  double _zoomScale = 1.0; // 0.6 to 1.4 for Excel Grid zoom in / zoom out
+  double _zoomScale = 0.85; // Clean default zoom so more columns fit immediately
+  final ScrollController _verticalCtrl = ScrollController();
   final ScrollController _horizontalCtrl = ScrollController();
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // On wide desktop screens (>900px), default to Excel Grid View on first build
-    final width = MediaQuery.sizeOf(context).width;
-    if (width >= 900 && _zoomScale == 1.0) {
-      // Keep user toggleable; no forced override after init
-    }
-  }
-
-  @override
   void dispose() {
+    _verticalCtrl.dispose();
     _horizontalCtrl.dispose();
     super.dispose();
-  }
-
-  SizeCategory get _currentCategory {
-    final cats = widget.appState.categories;
-    if (_selectedCategoryIndex >= cats.length) {
-      _selectedCategoryIndex = 0;
-    }
-    return cats[_selectedCategoryIndex];
   }
 
   Future<void> _editDirectLot(
@@ -112,23 +93,18 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     ctrl.dispose();
     if (name != null && name.trim().isNotEmpty) {
       await widget.appState.addCategory(name);
-      if (mounted) {
-        setState(() {
-          _selectedCategoryIndex = widget.appState.categories.length - 1;
-        });
-      }
     }
   }
 
   void _zoomIn() {
     setState(() {
-      _zoomScale = (_zoomScale + 0.15).clamp(0.55, 1.5);
+      _zoomScale = (_zoomScale + 0.10).clamp(0.50, 1.50);
     });
   }
 
   void _zoomOut() {
     setState(() {
-      _zoomScale = (_zoomScale - 0.15).clamp(0.55, 1.5);
+      _zoomScale = (_zoomScale - 0.10).clamp(0.50, 1.50);
     });
   }
 
@@ -142,445 +118,114 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
   Widget build(BuildContext context) {
     final state = widget.appState;
     final settings = state.settings;
-    final cat = _currentCategory;
-    final fs = settings.fontSize;
     final theme = Theme.of(context);
 
-    return Column(
-      children: [
-        // 1. Grand Summary Bar (Collapsible, clean fit)
-        _buildGrandSummaryCard(state, settings, theme),
+    final fs = settings.fontSize * _zoomScale;
+    final scale = fs / 14.0;
+    final srW = 46.0 * scale;
+    final directLotW = 220.0 * scale;
+    final actionLotW = 240.0 * scale;
+    final totalBlockW = 280.0 * scale;
+    final delW = 44.0 * scale;
+    final totalGridW =
+        srW + (directLotW * 2) + (actionLotW * 2) + totalBlockW + delW;
 
-        // 2. Category Tabs + Add Size
-        Container(
-          height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(
-            color:
-                theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-            border: Border(bottom: BorderSide(color: theme.dividerColor)),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: state.categories.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 6),
-                  itemBuilder: (context, idx) {
-                    final c = state.categories[idx];
-                    final selected = idx == _selectedCategoryIndex;
-                    return ChoiceChip(
-                      label: Text(
-                        '${c.name} (${AppFormatters.formatCts(c.totalCts, settings)})',
-                        style: TextStyle(
-                          fontSize: fs - 2,
-                          fontWeight:
-                              selected ? FontWeight.bold : FontWeight.normal,
-                        ),
-                      ),
-                      selected: selected,
-                      onSelected: (_) {
-                        setState(() => _selectedCategoryIndex = idx);
-                      },
-                    );
-                  },
-                ),
+    return Scrollbar(
+      controller: _verticalCtrl,
+      thumbVisibility: true,
+      child: SingleChildScrollView(
+        controller: _verticalCtrl,
+        padding: const EdgeInsets.only(bottom: 28),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // 1. Grand Summary Table (Scrolls naturally with the page)
+            _buildGrandSummaryCard(state, settings, theme),
+
+            // 2. Zoom Controls & Add Size Toolbar
+            Container(
+              margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest
+                    .withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: theme.dividerColor),
               ),
-              IconButton(
-                onPressed: _addCategoryDialog,
-                icon: const Icon(Icons.add_circle_outline, size: 20),
-                tooltip: 'Add New Size Category',
-              ),
-            ],
-          ),
-        ),
-
-        // 3. View Switcher + Zoom Controls Bar
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            border: Border(bottom: BorderSide(color: theme.dividerColor)),
-          ),
-          child: Row(
-            children: [
-              SegmentedButton<bool>(
-                style: SegmentedButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  textStyle: TextStyle(fontSize: fs - 2),
-                ),
-                segments: const [
-                  ButtonSegment(
-                    value: true,
-                    icon: Icon(Icons.view_agenda_outlined, size: 16),
-                    label: Text('Cards'),
-                  ),
-                  ButtonSegment(
-                    value: false,
-                    icon: Icon(Icons.table_chart_outlined, size: 16),
-                    label: Text('Excel Grid'),
-                  ),
-                ],
-                selected: {_isCardView},
-                onSelectionChanged: (v) {
-                  setState(() => _isCardView = v.first);
-                },
-              ),
-              const Spacer(),
-              if (!_isCardView) ...[
-                IconButton(
-                  icon: const Icon(Icons.zoom_out, size: 20),
-                  tooltip: 'Zoom Out',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: _zoomOut,
-                ),
-                InkWell(
-                  onTap: _resetZoom,
-                  borderRadius: BorderRadius.circular(6),
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                    child: Text(
-                      '${(_zoomScale * 100).round()}%',
-                      style: TextStyle(
-                        fontSize: fs - 2,
-                        fontWeight: FontWeight.bold,
-                        color: theme.colorScheme.primary,
-                      ),
-                    ),
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.zoom_in, size: 20),
-                  tooltip: 'Zoom In',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: _zoomIn,
-                ),
-              ] else
-                Text(
-                  'Tot: ${AppFormatters.formatCts(cat.totalCts, settings)} Cts',
-                  style: TextStyle(
-                    fontSize: fs - 1,
-                    fontWeight: FontWeight.bold,
-                    color: theme.colorScheme.primary,
-                  ),
-                ),
-            ],
-          ),
-        ),
-
-        // 4. Main Content: Card View (No Horizontal Scroll) OR Excel Grid View (With Zoom)
-        Expanded(
-          child: _isCardView
-              ? _buildCardView(cat, settings, theme)
-              : _buildExcelGridView(cat, settings, theme),
-        ),
-      ],
-    );
-  }
-
-  /// Mobile-friendly Card View: zero horizontal scrolling, clean 2x2 lot layout
-  Widget _buildCardView(
-    SizeCategory cat,
-    AppSettings settings,
-    ThemeData theme,
-  ) {
-    final fs = settings.fontSize;
-    final catCts = cat.totalCts;
-
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 20),
-      itemCount: cat.rows.length + 2, // rows + Category Totals Card + AddRow
-      itemBuilder: (context, idx) {
-        if (idx < cat.rows.length) {
-          final row = cat.rows[idx];
-          final share = catCts == 0.0 ? 0.0 : (row.totalCts / catCts);
-
-          return Card(
-            margin: const EdgeInsets.only(bottom: 10),
-            elevation: 1,
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              child: Row(
                 children: [
-                  // Row Header: Sr No + Row Summary + Delete
-                  Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 13,
-                        backgroundColor: theme.colorScheme.primaryContainer,
-                        child: Text(
-                          '${row.srNo}',
-                          style: TextStyle(
-                            fontSize: fs - 2,
-                            fontWeight: FontWeight.bold,
-                            color: theme.colorScheme.onPrimaryContainer,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          '${AppFormatters.formatCts(row.totalCts, settings)} Cts  •  Avg ${AppFormatters.formatRate(row.avgRs, settings)}',
-                          style: TextStyle(
-                            fontSize: fs - 1,
-                            fontWeight: FontWeight.w600,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      Text(
-                        AppFormatters.formatAmt(row.totalAmt, settings),
+                  Icon(Icons.zoom_in, size: 18, color: theme.colorScheme.primary),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    icon: const Icon(Icons.remove_circle_outline, size: 20),
+                    tooltip: 'Zoom Out',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _zoomOut,
+                  ),
+                  InkWell(
+                    onTap: _resetZoom,
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 4),
+                      child: Text(
+                        '${(_zoomScale * 100).round()}%',
                         style: TextStyle(
-                          fontSize: fs,
+                          fontSize: settings.fontSize - 1,
                           fontWeight: FontWeight.bold,
                           color: theme.colorScheme.primary,
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.secondaryContainer,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          '${(share * 100).toStringAsFixed(0)}%',
-                          style: TextStyle(
-                            fontSize: fs - 3,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      if (cat.rows.length > 1)
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline, size: 18),
-                          visualDensity: VisualDensity.compact,
-                          tooltip: 'Delete Row',
-                          onPressed: () =>
-                              widget.appState.deleteRow(cat.id, row.id),
-                        ),
-                    ],
-                  ),
-                  const Divider(height: 14),
-                  // Lot 1 & Lot 2 (Side by Side)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _cardDirectLotTile(
-                          cat,
-                          row,
-                          1,
-                          settings.lot1Name,
-                          row.lot1,
-                          settings,
-                          theme,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _cardDirectLotTile(
-                          cat,
-                          row,
-                          2,
-                          settings.lot2Name,
-                          row.lot2,
-                          settings,
-                          theme,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  // Lot 3 (+ Add) & Lot 4 (- Remove)
-                  Container(
-                    decoration: BoxDecoration(
-                      border: Border.all(
-                          color: Colors.green.withValues(alpha: 0.35)),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
-                          child: Text(
-                            settings.lot3Name,
-                            style: TextStyle(
-                              fontSize: fs - 3,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.green.shade700,
-                            ),
-                          ),
-                        ),
-                        ActionLotCell(
-                          key: ValueKey('card_${cat.id}_${row.id}_lot3'),
-                          lot: row.lot3,
-                          settings: settings,
-                          isRemove: false,
-                          width: double.infinity,
-                          onApply: (cts, rs) => widget.appState.addToLot3(
-                            categoryId: cat.id,
-                            rowId: row.id,
-                            cts: cts,
-                            rs: rs,
-                          ),
-                          onDirectEdit: () => _editDirectLot(cat, row, 3),
-                        ),
-                      ],
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Container(
-                    decoration: BoxDecoration(
-                      border:
-                          Border.all(color: Colors.red.withValues(alpha: 0.35)),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
-                          child: Text(
-                            settings.lot4Name,
-                            style: TextStyle(
-                              fontSize: fs - 3,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.red.shade700,
-                            ),
-                          ),
-                        ),
-                        ActionLotCell(
-                          key: ValueKey('card_${cat.id}_${row.id}_lot4'),
-                          lot: row.lot4,
-                          settings: settings,
-                          isRemove: true,
-                          width: double.infinity,
-                          onApply: (cts, rs) => widget.appState.removeFromLot4(
-                            categoryId: cat.id,
-                            rowId: row.id,
-                            cts: cts,
-                            rs: rs,
-                          ),
-                          onDirectEdit: () => _editDirectLot(cat, row, 4),
-                        ),
-                      ],
+                  IconButton(
+                    icon: const Icon(Icons.add_circle_outline, size: 20),
+                    tooltip: 'Zoom In',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _zoomIn,
+                  ),
+                  const Spacer(),
+                  FilledButton.tonalIcon(
+                    onPressed: _addCategoryDialog,
+                    icon: const Icon(Icons.add, size: 16),
+                    label: const Text('Add Size'),
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
                     ),
                   ),
                 ],
               ),
             ),
-          );
-        } else if (idx == cat.rows.length) {
-          return Card(
-            color: theme.colorScheme.primaryContainer.withValues(alpha: 0.4),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Column(
+
+            // 3. ALL Size Categories in continuous Excel Grid format
+            Scrollbar(
+              controller: _horizontalCtrl,
+              thumbVisibility: true,
+              child: SingleChildScrollView(
+                controller: _horizontalCtrl,
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                  width: totalGridW,
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('${cat.name} Total',
-                          style: TextStyle(
-                              fontSize: fs, fontWeight: FontWeight.bold)),
-                      Text(
-                        '${AppFormatters.formatCts(cat.totalCts, settings)} Cts • Avg ${AppFormatters.formatRate(cat.avgRs, settings)}',
-                        style: TextStyle(fontSize: fs - 1),
-                      ),
+                      for (final cat in state.categories) ...[
+                        const SizedBox(height: 10),
+                        _buildCategoryExcelBlock(
+                          cat,
+                          settings,
+                          theme,
+                          fs,
+                          srW,
+                          directLotW,
+                          actionLotW,
+                          totalBlockW,
+                          delW,
+                        ),
+                      ],
                     ],
                   ),
-                  Text(
-                    AppFormatters.formatAmt(cat.totalAmt, settings),
-                    style: TextStyle(
-                      fontSize: fs + 1,
-                      fontWeight: FontWeight.bold,
-                      color: theme.colorScheme.primary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        } else {
-          return Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: OutlinedButton.icon(
-              onPressed: () => widget.appState.addRow(cat.id),
-              icon: const Icon(Icons.add_circle_outline),
-              label: Text('Add New Row to ${cat.name}'),
-            ),
-          );
-        }
-      },
-    );
-  }
-
-  Widget _cardDirectLotTile(
-    SizeCategory cat,
-    SheetRowData row,
-    int lotIdx,
-    String title,
-    SubLotData lot,
-    AppSettings settings,
-    ThemeData theme,
-  ) {
-    final fs = settings.fontSize;
-    final hasVal = lot.cts != 0.0 || lot.rs != 0.0;
-
-    return InkWell(
-      onTap: () => _editDirectLot(cat, row, lotIdx),
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: theme.dividerColor),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: fs - 3,
-                      fontWeight: FontWeight.bold,
-                      color: theme.colorScheme.primary,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
                 ),
-                Icon(Icons.edit_outlined, size: 14, color: theme.hintColor),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              hasVal
-                  ? '${AppFormatters.formatCts(lot.cts, settings)} Cts × ${AppFormatters.formatRate(lot.rs, settings)}'
-                  : 'Tap to enter',
-              style: TextStyle(
-                fontSize: fs - 2,
-                color: hasVal ? null : theme.hintColor,
-              ),
-              overflow: TextOverflow.ellipsis,
-            ),
-            const SizedBox(height: 2),
-            Text(
-              hasVal ? AppFormatters.formatAmt(lot.amt, settings) : '-',
-              style: TextStyle(
-                fontSize: fs - 1,
-                fontWeight: FontWeight.bold,
-                color: hasVal ? null : theme.hintColor,
               ),
             ),
           ],
@@ -589,115 +234,86 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     );
   }
 
-  /// Classic Excel Grid View with Zoom In / Zoom Out support
-  Widget _buildExcelGridView(
+  Widget _buildCategoryExcelBlock(
     SizeCategory cat,
     AppSettings settings,
     ThemeData theme,
+    double fs,
+    double srW,
+    double directLotW,
+    double actionLotW,
+    double totalBlockW,
+    double delW,
   ) {
-    final fs = settings.fontSize * _zoomScale;
-    final scale = fs / 14.0;
-    final srW = 46.0 * scale;
-    final directLotW = 225.0 * scale;
-    final actionLotW = 245.0 * scale;
-    final totalBlockW = 280.0 * scale; // Wider so Avg & Amt never touch!
-    final delW = 44.0 * scale;
-    final totalGridW =
-        srW + (directLotW * 2) + (actionLotW * 2) + totalBlockW + delW;
-
-    return Scrollbar(
-      controller: _horizontalCtrl,
-      thumbVisibility: true,
-      child: SingleChildScrollView(
-        controller: _horizontalCtrl,
-        scrollDirection: Axis.horizontal,
-        child: SizedBox(
-          width: totalGridW,
-          child: Column(
-            children: [
-              _buildGroupHeaderRow(
-                settings,
-                theme,
-                fs,
-                srW,
-                directLotW,
-                actionLotW,
-                totalBlockW,
-                delW,
-                cat.name,
-              ),
-              _buildSubHeaderRow(
-                settings,
-                theme,
-                fs,
-                srW,
-                directLotW,
-                actionLotW,
-                totalBlockW,
-                delW,
-              ),
-              Expanded(
-                child: ListView.builder(
-                  itemCount: cat.rows.length + 3,
-                  itemBuilder: (context, index) {
-                    if (index < cat.rows.length) {
-                      return _buildDataRow(
-                        cat,
-                        cat.rows[index],
-                        index,
-                        settings,
-                        theme,
-                        fs,
-                        srW,
-                        directLotW,
-                        actionLotW,
-                        totalBlockW,
-                        delW,
-                      );
-                    } else if (index == cat.rows.length) {
-                      return _buildTotalFooterRow(
-                        cat,
-                        settings,
-                        theme,
-                        fs,
-                        srW,
-                        directLotW,
-                        actionLotW,
-                        totalBlockW,
-                        delW,
-                      );
-                    } else if (index == cat.rows.length + 1) {
-                      return _buildAvgFooterRow(
-                        cat,
-                        settings,
-                        theme,
-                        fs,
-                        srW,
-                        directLotW,
-                        actionLotW,
-                        totalBlockW,
-                        delW,
-                      );
-                    } else {
-                      return Padding(
-                        padding: const EdgeInsets.all(10),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: OutlinedButton.icon(
-                            onPressed: () => widget.appState.addRow(cat.id),
-                            icon: const Icon(Icons.add_circle_outline),
-                            label: Text('Add New Row to ${cat.name}'),
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                ),
-              ),
-            ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildGroupHeaderRow(
+          settings,
+          theme,
+          fs,
+          srW,
+          directLotW,
+          actionLotW,
+          totalBlockW,
+          delW,
+          cat.name,
+        ),
+        _buildSubHeaderRow(
+          settings,
+          theme,
+          fs,
+          srW,
+          directLotW,
+          actionLotW,
+          totalBlockW,
+          delW,
+        ),
+        for (int i = 0; i < cat.rows.length; i++)
+          _buildDataRow(
+            cat,
+            cat.rows[i],
+            i,
+            settings,
+            theme,
+            fs,
+            srW,
+            directLotW,
+            actionLotW,
+            totalBlockW,
+            delW,
+          ),
+        _buildTotalFooterRow(
+          cat,
+          settings,
+          theme,
+          fs,
+          srW,
+          directLotW,
+          actionLotW,
+          totalBlockW,
+          delW,
+        ),
+        _buildAvgFooterRow(
+          cat,
+          settings,
+          theme,
+          fs,
+          srW,
+          directLotW,
+          actionLotW,
+          totalBlockW,
+          delW,
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+          child: OutlinedButton.icon(
+            onPressed: () => widget.appState.addRow(cat.id),
+            icon: const Icon(Icons.add_circle_outline, size: 18),
+            label: Text('Add New Row to ${cat.name}'),
           ),
         ),
-      ),
+      ],
     );
   }
 
@@ -710,44 +326,35 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     final grandCts = state.grandTotalCts;
 
     return Card(
-      margin: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+      margin: const EdgeInsets.fromLTRB(8, 8, 8, 4),
       elevation: 1,
-      child: Column(
-        children: [
-          InkWell(
-            onTap: () => setState(() => _showSummary = !_showSummary),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              child: Row(
-                children: [
-                  Icon(Icons.analytics_outlined,
-                      size: 18, color: theme.colorScheme.primary),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      '${AppFormatters.formatCts(grandCts, settings)} Cts  •  Avg ${AppFormatters.formatRate(state.grandAvgRs, settings)}  •  ${AppFormatters.formatAmt(state.grandTotalAmt, settings)}',
-                      style: TextStyle(
-                        fontSize: fs - 1,
-                        fontWeight: FontWeight.bold,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.table_chart,
+                    size: 18, color: theme.colorScheme.primary),
+                const SizedBox(width: 6),
+                Text(
+                  'Grand Summary (All Sizes)',
+                  style: TextStyle(
+                    fontSize: fs,
+                    fontWeight: FontWeight.bold,
                   ),
-                  Icon(_showSummary ? Icons.expand_less : Icons.expand_more,
-                      size: 20),
-                ],
-              ),
+                ),
+              ],
             ),
-          ),
-          if (_showSummary)
+            const SizedBox(height: 8),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
               child: DataTable(
-                headingRowHeight: 28,
-                dataRowMinHeight: 26,
-                dataRowMaxHeight: 30,
-                columnSpacing: 14,
+                headingRowHeight: 30,
+                dataRowMinHeight: 28,
+                dataRowMaxHeight: 32,
+                columnSpacing: 16,
                 horizontalMargin: 8,
                 border: TableBorder.all(
                     color: theme.dividerColor.withValues(alpha: 0.5)),
@@ -824,7 +431,8 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
                 ],
               ),
             ),
-        ],
+          ],
+        ),
       ),
     );
   }

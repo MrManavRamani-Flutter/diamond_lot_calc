@@ -59,12 +59,14 @@ void main() {
 
   testWidgets('ExcelLotApp renders cleanly without errors', (tester) async {
     await tester.pumpWidget(const ExcelLotApp());
-    // Wait for splash screen timer + transition
     await tester.pump(const Duration(milliseconds: 1200));
     await tester.pumpAndSettle();
 
     expect(find.text('Diamond Lot Calc'), findsOneWidget);
-    expect(find.text('History'), findsOneWidget);
-    expect(find.text('Settings'), findsOneWidget);
+    expect(find.text('Grand Summary (All Sizes)'), findsOneWidget);
+    // All 3 size categories should be rendered on the scrollable sheet
+    expect(find.text('-2'), findsWidgets);
+    expect(find.text('-6.5'), findsWidgets);
+    expect(find.text('+6.5-9'), findsWidgets);
   });
 }

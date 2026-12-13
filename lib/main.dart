@@ -125,6 +125,11 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
+  void _selectTab(int idx) {
+    setState(() => _tabIndex = idx);
+    Navigator.of(context).pop(); // close sidebar drawer
+  }
+
   @override
   Widget build(BuildContext context) {
     final screens = [
@@ -134,6 +139,7 @@ class _HomeShellState extends State<HomeShell> {
     ];
 
     final titles = ['Diamond Lot Calc', 'History Log', 'Settings'];
+    final theme = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(
@@ -162,30 +168,107 @@ class _HomeShellState extends State<HomeShell> {
           ],
         ],
       ),
+      drawer: Drawer(
+        child: SafeArea(
+          child: Column(
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primary,
+                ),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Image.asset(
+                        'assets/icon/app_icon.png',
+                        width: 48,
+                        height: 48,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Diamond Lot Calc',
+                            style: TextStyle(
+                              color: theme.colorScheme.onPrimary,
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            'Excel Valuation & Assortment',
+                            style: TextStyle(
+                              color: theme.colorScheme.onPrimary
+                                  .withValues(alpha: 0.85),
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              ListTile(
+                leading: const Icon(Icons.table_view),
+                title: const Text('Excel Sheet'),
+                selected: _tabIndex == 0,
+                onTap: () => _selectTab(0),
+              ),
+              ListTile(
+                leading: const Icon(Icons.history),
+                title: const Text('History Log'),
+                trailing: widget.appState.history.isEmpty
+                    ? null
+                    : CircleAvatar(
+                        radius: 12,
+                        child: Text(
+                          '${widget.appState.history.length}',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                      ),
+                selected: _tabIndex == 1,
+                onTap: () => _selectTab(1),
+              ),
+              ListTile(
+                leading: const Icon(Icons.settings),
+                title: const Text('Settings'),
+                selected: _tabIndex == 2,
+                onTap: () => _selectTab(2),
+              ),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.file_download_outlined),
+                title: const Text('Export Excel (.xlsx)'),
+                subtitle: const Text('With live Excel formulas'),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  _handleExcelExport();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.picture_as_pdf_outlined),
+                title: const Text('Export PDF Report'),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  _handlePdfExport();
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
       body: IndexedStack(
         index: _tabIndex,
         children: screens,
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tabIndex,
-        onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.table_view_outlined),
-            selectedIcon: Icon(Icons.table_view),
-            label: 'Sheet',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.history_outlined),
-            selectedIcon: Icon(Icons.history),
-            label: 'History',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings),
-            label: 'Settings',
-          ),
-        ],
       ),
     );
   }
