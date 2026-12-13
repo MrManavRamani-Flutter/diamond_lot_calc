@@ -319,23 +319,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: Column(
             children: [
               ListTile(
-                leading: const Icon(Icons.dataset_outlined),
-                title: Text('Load Sample Data (S Thesiya 13)',
-                    style: TextStyle(fontSize: fs)),
-                onTap: () async {
-                  await state.loadSampleData();
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Sample data loaded')),
-                    );
-                  }
-                },
-              ),
-              const Divider(height: 1),
-              ListTile(
                 leading:
                     const Icon(Icons.cleaning_services_outlined, color: Colors.red),
-                title: Text('Reset to Blank Template',
+                title: Text('Reset All Entries to 0',
                     style: TextStyle(fontSize: fs, color: Colors.red)),
                 onTap: () async {
                   final ok = await showDialog<bool>(

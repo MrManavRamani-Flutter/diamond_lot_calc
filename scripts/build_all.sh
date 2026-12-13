@@ -30,3 +30,4 @@ fi
 
 echo "=== Done! Builds saved in ./$OUT_DIR ==="
 ls -lh "$OUT_DIR"
+

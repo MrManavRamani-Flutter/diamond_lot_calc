@@ -54,7 +54,7 @@ class AppState extends ChangeNotifier {
     }
 
     if (_categories.isEmpty) {
-      _categories = _buildSampleCategories();
+      _categories = _buildBlankCategories();
     }
 
     final histRaw = prefs.getString(_historyKey);
@@ -484,14 +484,16 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> resetToBlank() async {
-    _categories = [
-      _emptyCategory('cat_minus2', '-2', 10),
-      _emptyCategory('cat_minus65', '-6.5', 10),
-      _emptyCategory('cat_plus65', '+6.5-9', 10),
-    ];
+    _categories = _buildBlankCategories();
     notifyListeners();
     await _saveAll();
   }
+
+  static List<SizeCategory> _buildBlankCategories() => [
+        _emptyCategory('cat_minus2', '-2', 10),
+        _emptyCategory('cat_minus65', '-6.5', 10),
+        _emptyCategory('cat_plus65', '+6.5-9', 10),
+      ];
 
   static SizeCategory _emptyCategory(String id, String name, int rowCount) {
     return SizeCategory(
