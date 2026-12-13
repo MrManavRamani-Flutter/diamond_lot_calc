@@ -266,9 +266,13 @@ class _HomeShellState extends State<HomeShell> {
           ),
         ),
       ),
-      body: IndexedStack(
-        index: _tabIndex,
-        children: screens,
+      body: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+        child: IndexedStack(
+          index: _tabIndex,
+          children: screens,
+        ),
       ),
     );
   }

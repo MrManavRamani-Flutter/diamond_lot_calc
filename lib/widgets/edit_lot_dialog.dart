@@ -87,6 +87,9 @@ class _EditLotDialogState extends State<EditLotDialog> {
               decimal: true,
               signed: widget.allowNegativeCts,
             ),
+            textInputAction: TextInputAction.next,
+            onTapOutside: (_) =>
+                FocusManager.instance.primaryFocus?.unfocus(),
             inputFormatters: [FilteringTextInputFormatter.allow(regex)],
             decoration: const InputDecoration(
               labelText: 'Carats (Cts)',
@@ -97,6 +100,9 @@ class _EditLotDialogState extends State<EditLotDialog> {
           TextField(
             controller: _rsCtrl,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            textInputAction: TextInputAction.done,
+            onTapOutside: (_) =>
+                FocusManager.instance.primaryFocus?.unfocus(),
             inputFormatters: [
               FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
             ],

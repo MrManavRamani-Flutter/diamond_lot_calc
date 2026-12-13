@@ -55,10 +55,10 @@ class _ActionLotCellState extends State<ActionLotCell> {
 
     widget.onApply(cts, rs);
 
-    // Clear fields immediately after applying
+    // Clear fields immediately after applying and close keyboard
     _ctsCtrl.clear();
     _rsCtrl.clear();
-    _ctsFocus.requestFocus();
+    FocusManager.instance.primaryFocus?.unfocus();
   }
 
   @override
@@ -154,61 +154,67 @@ class _ActionLotCellState extends State<ActionLotCell> {
               Expanded(
                 flex: 4,
                 child: SizedBox(
-                  height: 28,
+                  height: 36,
                   child: TextField(
                     controller: _ctsCtrl,
                     focusNode: _ctsFocus,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
+                    textInputAction: TextInputAction.next,
                     inputFormatters: [
                       FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
                     ],
-                    style: TextStyle(fontSize: fs - 2),
+                    style: TextStyle(fontSize: fs - 1),
                     decoration: InputDecoration(
                       hintText: widget.isRemove ? '-Cts' : '+Cts',
-                      hintStyle: TextStyle(fontSize: fs - 3),
+                      hintStyle: TextStyle(fontSize: fs - 2),
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 5, vertical: 6),
+                          horizontal: 6, vertical: 8),
                       border: const OutlineInputBorder(),
                       filled: true,
                       fillColor: theme.colorScheme.surface,
                     ),
-                    onSubmitted: (_) => _submit(),
+                    onTapOutside: (_) =>
+                        FocusManager.instance.primaryFocus?.unfocus(),
+                    onSubmitted: (_) => FocusScope.of(context).nextFocus(),
                   ),
                 ),
               ),
-              const SizedBox(width: 3),
+              const SizedBox(width: 4),
               Expanded(
                 flex: 4,
                 child: SizedBox(
-                  height: 28,
+                  height: 36,
                   child: TextField(
                     controller: _rsCtrl,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
+                    textInputAction: TextInputAction.done,
                     inputFormatters: [
                       FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
                     ],
-                    style: TextStyle(fontSize: fs - 2),
+                    style: TextStyle(fontSize: fs - 1),
                     decoration: InputDecoration(
                       hintText: widget.settings.currencySymbol,
-                      hintStyle: TextStyle(fontSize: fs - 3),
+                      hintStyle: TextStyle(fontSize: fs - 2),
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 5, vertical: 6),
+                          horizontal: 6, vertical: 8),
                       border: const OutlineInputBorder(),
                       filled: true,
                       fillColor: theme.colorScheme.surface,
                     ),
+                    onTapOutside: (_) =>
+                        FocusManager.instance.primaryFocus?.unfocus(),
                     onSubmitted: (_) => _submit(),
                   ),
                 ),
               ),
-              const SizedBox(width: 3),
+              const SizedBox(width: 4),
               SizedBox(
-                width: 28,
-                height: 28,
+                width: 34,
+                height: 36,
                 child: Tooltip(
                   message: widget.isRemove ? 'Remove (-)' : 'Add (+)',
                   child: Material(
