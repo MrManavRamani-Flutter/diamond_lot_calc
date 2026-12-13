@@ -3,13 +3,15 @@ import '../models/lot_models.dart';
 import '../utils/formatters.dart';
 
 /// Clean Excel cell for Lot 3 (+ Add) and Lot 4 (- Remove).
-/// Shows current accumulated Cts | Avg Rate | Amt, plus a clear +Add / -Remove button
-/// so the user always knows exactly where to tap, and scales cleanly with zoomScale.
+/// Dynamically sizes its Cts, Rate, and Amt sub-columns so no number is ellipsized.
 class ActionLotCell extends StatelessWidget {
   final SubLotData lot;
   final AppSettings settings;
   final bool isRemove; // false = Lot 3 (+ Add), true = Lot 4 (- Remove)
   final double width;
+  final double ctsW;
+  final double rsW;
+  final double amtW;
   final double zoomScale;
   final VoidCallback onActionTap;
   final VoidCallback onDirectEdit;
@@ -20,6 +22,9 @@ class ActionLotCell extends StatelessWidget {
     required this.settings,
     required this.isRemove,
     required this.width,
+    required this.ctsW,
+    required this.rsW,
+    required this.amtW,
     this.zoomScale = 1.0,
     required this.onActionTap,
     required this.onDirectEdit,
@@ -59,14 +64,14 @@ class ActionLotCell extends StatelessWidget {
                 padding: EdgeInsets.symmetric(vertical: 2 * zoomScale),
                 child: Row(
                   children: [
-                    Expanded(
-                      flex: 3,
+                    SizedBox(
+                      width: ctsW,
                       child: Text(
                         hasValue
                             ? AppFormatters.formatCts(lot.cts, settings)
                             : '-',
                         textAlign: TextAlign.right,
-                        overflow: TextOverflow.ellipsis,
+                        softWrap: false,
                         style: TextStyle(
                           fontSize: fs - (1 * zoomScale),
                           fontWeight: FontWeight.w600,
@@ -74,31 +79,31 @@ class ActionLotCell extends StatelessWidget {
                         ),
                       ),
                     ),
-                    SizedBox(width: 4 * zoomScale),
-                    Expanded(
-                      flex: 3,
+                    SizedBox(width: 6 * zoomScale),
+                    SizedBox(
+                      width: rsW,
                       child: Text(
                         hasValue
                             ? AppFormatters.formatRate(
                                 lot.effectiveRs, settings)
                             : '-',
                         textAlign: TextAlign.right,
-                        overflow: TextOverflow.ellipsis,
+                        softWrap: false,
                         style: TextStyle(
                           fontSize: fs - (2 * zoomScale),
                           color: theme.textTheme.bodySmall?.color,
                         ),
                       ),
                     ),
-                    SizedBox(width: 4 * zoomScale),
-                    Expanded(
-                      flex: 4,
+                    SizedBox(width: 6 * zoomScale),
+                    SizedBox(
+                      width: amtW,
                       child: Text(
                         hasValue
                             ? AppFormatters.formatAmt(lot.amt, settings)
                             : '-',
                         textAlign: TextAlign.right,
-                        overflow: TextOverflow.ellipsis,
+                        softWrap: false,
                         style: TextStyle(
                           fontSize: fs - (1 * zoomScale),
                           fontWeight: FontWeight.w700,

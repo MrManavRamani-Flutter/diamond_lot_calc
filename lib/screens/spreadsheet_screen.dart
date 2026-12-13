@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../models/lot_models.dart';
 import '../state/app_state.dart';
@@ -5,6 +6,36 @@ import '../utils/formatters.dart';
 import '../widgets/action_lot_cell.dart';
 import '../widgets/edit_lot_dialog.dart';
 import '../widgets/lot_action_dialog.dart';
+
+class _LotColumnMetrics {
+  final double ctsW;
+  final double rsW;
+  final double amtW;
+  final double totalW;
+
+  const _LotColumnMetrics({
+    required this.ctsW,
+    required this.rsW,
+    required this.amtW,
+    required this.totalW,
+  });
+}
+
+class _SummaryColumnMetrics {
+  final double ctsW;
+  final double avgW;
+  final double amtW;
+  final double pctW;
+  final double totalW;
+
+  const _SummaryColumnMetrics({
+    required this.ctsW,
+    required this.avgW,
+    required this.amtW,
+    required this.pctW,
+    required this.totalW,
+  });
+}
 
 class SpreadsheetScreen extends StatefulWidget {
   final AppState appState;
@@ -15,7 +46,7 @@ class SpreadsheetScreen extends StatefulWidget {
 }
 
 class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
-  double _zoomScale = 0.85; // Clean default zoom so more columns fit immediately
+  double _zoomScale = 0.85;
   final ScrollController _verticalCtrl = ScrollController();
   final ScrollController _horizontalCtrl = ScrollController();
 
@@ -24,6 +55,108 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     _verticalCtrl.dispose();
     _horizontalCtrl.dispose();
     super.dispose();
+  }
+
+  /// Dynamically measures longest Cts, Rate, and Amt strings so no cell ever ellipsizes.
+  ({
+    _LotColumnMetrics lot1,
+    _LotColumnMetrics lot2,
+    _LotColumnMetrics lot3,
+    _LotColumnMetrics lot4,
+    _SummaryColumnMetrics summary,
+  }) _computeColumnMetrics(
+    List<SizeCategory> categories,
+    AppSettings settings,
+    double fs,
+  ) {
+    final charW = (fs * 0.65).clamp(6.0, 22.0);
+    final gap = 6.0 * _zoomScale;
+    final hPad = (14.0 * _zoomScale) + 2.0; // padding + 1px border safety
+
+    _LotColumnMetrics measureLot(int lotIdx, {double extraBtnW = 0.0}) {
+      int maxCtsLen = 5; // "0.00"
+      int maxRsLen = 6; // "₹0"
+      int maxAmtLen = 8; // "₹0"
+
+      for (final cat in categories) {
+        final totCtsStr =
+            AppFormatters.formatCts(cat.sumLotCts(lotIdx), settings);
+        final avgRsStr =
+            'Avg: ${AppFormatters.formatRate(cat.avgLotRs(lotIdx), settings)}';
+        final totAmtStr =
+            AppFormatters.formatAmt(cat.sumLotAmt(lotIdx), settings);
+        maxCtsLen = math.max(maxCtsLen, totCtsStr.length);
+        maxRsLen = math.max(maxRsLen, avgRsStr.length);
+        maxAmtLen = math.max(maxAmtLen, totAmtStr.length);
+
+        for (final row in cat.rows) {
+          final l = row.getLot(lotIdx);
+          if (l.cts != 0.0 || l.amt != 0.0) {
+            maxCtsLen = math.max(
+                maxCtsLen, AppFormatters.formatCts(l.cts, settings).length);
+            maxRsLen = math.max(maxRsLen,
+                AppFormatters.formatRate(l.effectiveRs, settings).length);
+            maxAmtLen = math.max(
+                maxAmtLen, AppFormatters.formatAmt(l.amt, settings).length);
+          }
+        }
+      }
+
+      final ctsW = math.max(52.0 * _zoomScale, maxCtsLen * charW + 4);
+      final rsW = math.max(58.0 * _zoomScale, maxRsLen * charW + 4);
+      final amtW = math.max(76.0 * _zoomScale, maxAmtLen * charW + 6);
+      final totalW = ctsW + rsW + amtW + (gap * 2) + hPad + extraBtnW;
+
+      return _LotColumnMetrics(
+        ctsW: ctsW,
+        rsW: rsW,
+        amtW: amtW,
+        totalW: totalW,
+      );
+    }
+
+    // Measure Row Summary block
+    int sumCtsLen = 6;
+    int sumAvgLen = 8;
+    int sumAmtLen = 10;
+
+    for (final cat in categories) {
+      sumCtsLen = math.max(
+          sumCtsLen, AppFormatters.formatCts(cat.totalCts, settings).length);
+      sumAvgLen = math.max(
+          sumAvgLen, AppFormatters.formatRate(cat.avgRs, settings).length);
+      sumAmtLen = math.max(
+          sumAmtLen, AppFormatters.formatAmt(cat.totalAmt, settings).length);
+      for (final row in cat.rows) {
+        sumCtsLen = math.max(
+            sumCtsLen, AppFormatters.formatCts(row.totalCts, settings).length);
+        sumAvgLen = math.max(
+            sumAvgLen, AppFormatters.formatRate(row.avgRs, settings).length);
+        sumAmtLen = math.max(
+            sumAmtLen, AppFormatters.formatAmt(row.totalAmt, settings).length);
+      }
+    }
+
+    final sCtsW = math.max(56.0 * _zoomScale, sumCtsLen * charW + 4);
+    final sAvgW = math.max(66.0 * _zoomScale, sumAvgLen * charW + 4);
+    final sAmtW = math.max(88.0 * _zoomScale, sumAmtLen * charW + 6);
+    final sPctW = 38.0 * _zoomScale;
+    final sTotalW =
+        sCtsW + sAvgW + sAmtW + sPctW + (gap * 3) + (18.0 * _zoomScale) + 2.0;
+
+    return (
+      lot1: measureLot(1),
+      lot2: measureLot(2),
+      lot3: measureLot(3, extraBtnW: 86.0 * _zoomScale),
+      lot4: measureLot(4, extraBtnW: 106.0 * _zoomScale),
+      summary: _SummaryColumnMetrics(
+        ctsW: sCtsW,
+        avgW: sAvgW,
+        amtW: sAmtW,
+        pctW: sPctW,
+        totalW: sTotalW,
+      ),
+    );
   }
 
   Future<void> _editDirectLot(
@@ -189,14 +322,17 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     final theme = Theme.of(context);
 
     final fs = settings.fontSize * _zoomScale;
-    final scale = (settings.fontSize / 14.0) * _zoomScale;
-    final srW = 46.0 * scale;
-    final directLotW = 220.0 * scale;
-    final actionLotW = 260.0 * scale;
-    final totalBlockW = 280.0 * scale;
-    final delW = 44.0 * scale;
-    final totalGridW =
-        srW + (directLotW * 2) + (actionLotW * 2) + totalBlockW + delW;
+    final srW = 44.0 * _zoomScale;
+    final delW = 42.0 * _zoomScale;
+
+    final metrics = _computeColumnMetrics(state.categories, settings, fs);
+    final totalGridW = srW +
+        metrics.lot1.totalW +
+        metrics.lot2.totalW +
+        metrics.lot3.totalW +
+        metrics.lot4.totalW +
+        metrics.summary.totalW +
+        delW;
 
     return Scrollbar(
       controller: _verticalCtrl,
@@ -207,7 +343,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // 1. Grand Summary Table (Scrolls naturally with the page)
+            // 1. Grand Summary Table
             _buildGrandSummaryCard(state, settings, theme),
 
             // 2. Zoom Controls & Add Size Toolbar
@@ -222,7 +358,8 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
               ),
               child: Row(
                 children: [
-                  Icon(Icons.zoom_in, size: 18, color: theme.colorScheme.primary),
+                  Icon(Icons.zoom_in,
+                      size: 18, color: theme.colorScheme.primary),
                   const SizedBox(width: 4),
                   IconButton(
                     icon: const Icon(Icons.remove_circle_outline, size: 20),
@@ -285,10 +422,12 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
                           theme,
                           fs,
                           srW,
-                          directLotW,
-                          actionLotW,
-                          totalBlockW,
                           delW,
+                          metrics.lot1,
+                          metrics.lot2,
+                          metrics.lot3,
+                          metrics.lot4,
+                          metrics.summary,
                         ),
                       ],
                     ],
@@ -308,10 +447,12 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     ThemeData theme,
     double fs,
     double srW,
-    double directLotW,
-    double actionLotW,
-    double totalBlockW,
     double delW,
+    _LotColumnMetrics m1,
+    _LotColumnMetrics m2,
+    _LotColumnMetrics m3,
+    _LotColumnMetrics m4,
+    _SummaryColumnMetrics mSum,
   ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -321,9 +462,11 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
           theme,
           fs,
           srW,
-          directLotW,
-          actionLotW,
-          totalBlockW,
+          m1.totalW,
+          m2.totalW,
+          m3.totalW,
+          m4.totalW,
+          mSum.totalW,
           delW,
           cat.name,
         ),
@@ -332,9 +475,11 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
           theme,
           fs,
           srW,
-          directLotW,
-          actionLotW,
-          totalBlockW,
+          m1,
+          m2,
+          m3,
+          m4,
+          mSum,
           delW,
         ),
         for (int i = 0; i < cat.rows.length; i++)
@@ -346,9 +491,11 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
             theme,
             fs,
             srW,
-            directLotW,
-            actionLotW,
-            totalBlockW,
+            m1,
+            m2,
+            m3,
+            m4,
+            mSum,
             delW,
           ),
         _buildTotalFooterRow(
@@ -357,9 +504,11 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
           theme,
           fs,
           srW,
-          directLotW,
-          actionLotW,
-          totalBlockW,
+          m1,
+          m2,
+          m3,
+          m4,
+          mSum,
           delW,
         ),
         _buildAvgFooterRow(
@@ -368,9 +517,11 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
           theme,
           fs,
           srW,
-          directLotW,
-          actionLotW,
-          totalBlockW,
+          m1,
+          m2,
+          m3,
+          m4,
+          mSum,
           delW,
         ),
         Padding(
@@ -510,9 +661,11 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     ThemeData theme,
     double fs,
     double srW,
-    double directLotW,
-    double actionLotW,
-    double totalBlockW,
+    double w1,
+    double w2,
+    double w3,
+    double w4,
+    double wSum,
     double delW,
     String catName,
   ) {
@@ -535,7 +688,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
             style: TextStyle(
               color: headerFg,
               fontWeight: FontWeight.bold,
-              fontSize: fs - 1,
+              fontSize: fs - (1 * _zoomScale),
             ),
             overflow: TextOverflow.ellipsis,
           ),
@@ -544,11 +697,11 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     return Row(
       children: [
         box(srW, catName),
-        box(directLotW, settings.lot1Name),
-        box(directLotW, settings.lot2Name),
-        box(actionLotW, settings.lot3Name, bg: Colors.green.shade800),
-        box(actionLotW, settings.lot4Name, bg: Colors.red.shade800),
-        box(totalBlockW, 'Row Summary ($catName)'),
+        box(w1, settings.lot1Name),
+        box(w2, settings.lot2Name),
+        box(w3, settings.lot3Name, bg: Colors.green.shade800),
+        box(w4, settings.lot4Name, bg: Colors.red.shade800),
+        box(wSum, 'Row Summary ($catName)'),
         box(delW, ''),
       ],
     );
@@ -559,16 +712,20 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     ThemeData theme,
     double fs,
     double srW,
-    double directLotW,
-    double actionLotW,
-    double totalBlockW,
+    _LotColumnMetrics m1,
+    _LotColumnMetrics m2,
+    _LotColumnMetrics m3,
+    _LotColumnMetrics m4,
+    _SummaryColumnMetrics mSum,
     double delW,
   ) {
-    final sfs = fs - 2;
+    final sfs = fs - (2 * _zoomScale);
     final bg = theme.colorScheme.surfaceContainerHighest;
+    final gap = 6.0 * _zoomScale;
 
-    Widget triHeader(double w, {bool hasAction = false}) => Container(
-          width: w,
+    Widget triHeader(_LotColumnMetrics m, {bool hasAction = false}) =>
+        Container(
+          width: m.totalW,
           height: 26 * _zoomScale,
           padding: EdgeInsets.symmetric(horizontal: 6 * _zoomScale),
           decoration: BoxDecoration(
@@ -580,29 +737,30 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
           ),
           child: Row(
             children: [
-              Expanded(
-                flex: 3,
+              SizedBox(
+                width: m.ctsW,
                 child: Text('Cts',
                     textAlign: TextAlign.right,
                     style:
                         TextStyle(fontSize: sfs, fontWeight: FontWeight.bold)),
               ),
-              const SizedBox(width: 6),
-              Expanded(
-                flex: 3,
+              SizedBox(width: gap),
+              SizedBox(
+                width: m.rsW,
                 child: Text(settings.currencySymbol,
                     textAlign: TextAlign.right,
                     style:
                         TextStyle(fontSize: sfs, fontWeight: FontWeight.bold)),
               ),
-              const SizedBox(width: 6),
-              Expanded(
-                flex: 4,
-                child: Text(hasAction ? 'Amt (✓)' : 'Amt',
+              SizedBox(width: gap),
+              SizedBox(
+                width: m.amtW,
+                child: Text('Amt',
                     textAlign: TextAlign.right,
                     style:
                         TextStyle(fontSize: sfs, fontWeight: FontWeight.bold)),
               ),
+              if (hasAction) const Spacer(),
             ],
           ),
         );
@@ -623,12 +781,12 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
           child: Text('Sr',
               style: TextStyle(fontSize: sfs, fontWeight: FontWeight.bold)),
         ),
-        triHeader(directLotW),
-        triHeader(directLotW),
-        triHeader(actionLotW, hasAction: true),
-        triHeader(actionLotW, hasAction: true),
+        triHeader(m1),
+        triHeader(m2),
+        triHeader(m3, hasAction: true),
+        triHeader(m4, hasAction: true),
         Container(
-          width: totalBlockW,
+          width: mSum.totalW,
           height: 26 * _zoomScale,
           padding: EdgeInsets.symmetric(horizontal: 8 * _zoomScale),
           decoration: BoxDecoration(
@@ -640,32 +798,32 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
           ),
           child: Row(
             children: [
-              Expanded(
-                flex: 3,
+              SizedBox(
+                width: mSum.ctsW,
                 child: Text('Cts',
                     textAlign: TextAlign.right,
                     style:
                         TextStyle(fontSize: sfs, fontWeight: FontWeight.bold)),
               ),
-              const SizedBox(width: 6),
-              Expanded(
-                flex: 3,
+              SizedBox(width: gap),
+              SizedBox(
+                width: mSum.avgW,
                 child: Text('Avg',
                     textAlign: TextAlign.right,
                     style:
                         TextStyle(fontSize: sfs, fontWeight: FontWeight.bold)),
               ),
-              const SizedBox(width: 6),
-              Expanded(
-                flex: 4,
+              SizedBox(width: gap),
+              SizedBox(
+                width: mSum.amtW,
                 child: Text('Amt',
                     textAlign: TextAlign.right,
                     style:
                         TextStyle(fontSize: sfs, fontWeight: FontWeight.bold)),
               ),
-              const SizedBox(width: 4),
-              Expanded(
-                flex: 2,
+              SizedBox(width: gap),
+              SizedBox(
+                width: mSum.pctW,
                 child: Text('%',
                     textAlign: TextAlign.right,
                     style:
@@ -698,9 +856,11 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     ThemeData theme,
     double fs,
     double srW,
-    double directLotW,
-    double actionLotW,
-    double totalBlockW,
+    _LotColumnMetrics m1,
+    _LotColumnMetrics m2,
+    _LotColumnMetrics m3,
+    _LotColumnMetrics m4,
+    _SummaryColumnMetrics mSum,
     double delW,
   ) {
     final rowBg = rowIdx.isEven
@@ -708,13 +868,14 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
         : theme.colorScheme.surfaceContainerLowest;
     final catCts = cat.totalCts;
     final rowShare = catCts == 0.0 ? 0.0 : (row.totalCts / catCts);
+    final gap = 6.0 * _zoomScale;
 
-    Widget directCell(int lotIdx, SubLotData lot) {
+    Widget directCell(int lotIdx, SubLotData lot, _LotColumnMetrics m) {
       final hasVal = lot.cts != 0.0 || lot.rs != 0.0;
       return InkWell(
         onTap: () => _editDirectLot(cat, row, lotIdx),
         child: Container(
-          width: directLotW,
+          width: m.totalW,
           padding: EdgeInsets.symmetric(
               horizontal: 6 * _zoomScale, vertical: 7 * _zoomScale),
           decoration: BoxDecoration(
@@ -722,40 +883,40 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
           ),
           child: Row(
             children: [
-              Expanded(
-                flex: 3,
+              SizedBox(
+                width: m.ctsW,
                 child: Text(
                   hasVal ? AppFormatters.formatCts(lot.cts, settings) : '-',
                   textAlign: TextAlign.right,
-                  overflow: TextOverflow.ellipsis,
+                  softWrap: false,
                   style: TextStyle(
-                    fontSize: fs - 1,
+                    fontSize: fs - (1 * _zoomScale),
                     color: hasVal ? null : theme.hintColor,
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
-              Expanded(
-                flex: 3,
+              SizedBox(width: gap),
+              SizedBox(
+                width: m.rsW,
                 child: Text(
                   hasVal ? AppFormatters.formatRate(lot.rs, settings) : '-',
                   textAlign: TextAlign.right,
-                  overflow: TextOverflow.ellipsis,
+                  softWrap: false,
                   style: TextStyle(
-                    fontSize: fs - 1,
+                    fontSize: fs - (1 * _zoomScale),
                     color: hasVal ? null : theme.hintColor,
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
-              Expanded(
-                flex: 4,
+              SizedBox(width: gap),
+              SizedBox(
+                width: m.amtW,
                 child: Text(
                   hasVal ? AppFormatters.formatAmt(lot.amt, settings) : '-',
                   textAlign: TextAlign.right,
-                  overflow: TextOverflow.ellipsis,
+                  softWrap: false,
                   style: TextStyle(
-                    fontSize: fs - 1,
+                    fontSize: fs - (1 * _zoomScale),
                     fontWeight: hasVal ? FontWeight.w600 : FontWeight.normal,
                     color: hasVal ? null : theme.hintColor,
                   ),
@@ -787,17 +948,22 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
               ),
               child: Text(
                 '${row.srNo}',
-                style: TextStyle(fontSize: fs - 1, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                    fontSize: fs - (1 * _zoomScale),
+                    fontWeight: FontWeight.bold),
               ),
             ),
-            directCell(1, row.lot1),
-            directCell(2, row.lot2),
+            directCell(1, row.lot1, m1),
+            directCell(2, row.lot2, m2),
             ActionLotCell(
               key: ValueKey('grid_${cat.id}_${row.id}_lot3'),
               lot: row.lot3,
               settings: settings,
               isRemove: false,
-              width: actionLotW,
+              width: m3.totalW,
+              ctsW: m3.ctsW,
+              rsW: m3.rsW,
+              amtW: m3.amtW,
               zoomScale: _zoomScale,
               onActionTap: () => _openActionLotDialog(cat, row, false),
               onDirectEdit: () => _editDirectLot(cat, row, 3),
@@ -807,14 +973,17 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
               lot: row.lot4,
               settings: settings,
               isRemove: true,
-              width: actionLotW,
+              width: m4.totalW,
+              ctsW: m4.ctsW,
+              rsW: m4.rsW,
+              amtW: m4.amtW,
               zoomScale: _zoomScale,
               onActionTap: () => _openActionLotDialog(cat, row, true),
               onDirectEdit: () => _editDirectLot(cat, row, 4),
             ),
             Container(
-              width: totalBlockW,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              width: mSum.totalW,
+              padding: EdgeInsets.symmetric(horizontal: 8 * _zoomScale),
               decoration: BoxDecoration(
                 color:
                     theme.colorScheme.primaryContainer.withValues(alpha: 0.14),
@@ -822,45 +991,47 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
               ),
               child: Row(
                 children: [
-                  Expanded(
-                    flex: 3,
+                  SizedBox(
+                    width: mSum.ctsW,
                     child: Text(
                       AppFormatters.formatCts(row.totalCts, settings),
                       textAlign: TextAlign.right,
-                      overflow: TextOverflow.ellipsis,
+                      softWrap: false,
                       style: TextStyle(
-                          fontSize: fs - 1, fontWeight: FontWeight.w600),
+                          fontSize: fs - (1 * _zoomScale),
+                          fontWeight: FontWeight.w600),
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    flex: 3,
+                  SizedBox(width: gap),
+                  SizedBox(
+                    width: mSum.avgW,
                     child: Text(
                       AppFormatters.formatRate(row.avgRs, settings),
                       textAlign: TextAlign.right,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: fs - 1),
+                      softWrap: false,
+                      style: TextStyle(fontSize: fs - (1 * _zoomScale)),
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    flex: 4,
+                  SizedBox(width: gap),
+                  SizedBox(
+                    width: mSum.amtW,
                     child: Text(
                       AppFormatters.formatAmt(row.totalAmt, settings),
                       textAlign: TextAlign.right,
-                      overflow: TextOverflow.ellipsis,
+                      softWrap: false,
                       style: TextStyle(
-                          fontSize: fs - 1, fontWeight: FontWeight.bold),
+                          fontSize: fs - (1 * _zoomScale),
+                          fontWeight: FontWeight.bold),
                     ),
                   ),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    flex: 2,
+                  SizedBox(width: gap),
+                  SizedBox(
+                    width: mSum.pctW,
                     child: Text(
                       '${(rowShare * 100).toStringAsFixed(0)}%',
                       textAlign: TextAlign.right,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: fs - 2),
+                      softWrap: false,
+                      style: TextStyle(fontSize: fs - (2 * _zoomScale)),
                     ),
                   ),
                 ],
@@ -889,41 +1060,45 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     ThemeData theme,
     double fs,
     double srW,
-    double directLotW,
-    double actionLotW,
-    double totalBlockW,
+    _LotColumnMetrics m1,
+    _LotColumnMetrics m2,
+    _LotColumnMetrics m3,
+    _LotColumnMetrics m4,
+    _SummaryColumnMetrics mSum,
     double delW,
   ) {
-    final sfs = fs - 1;
+    final sfs = fs - (1 * _zoomScale);
     final bg = theme.colorScheme.primaryContainer.withValues(alpha: 0.45);
+    final gap = 6.0 * _zoomScale;
 
-    Widget lotSum(double w, int lotIdx) {
+    Widget lotSum(_LotColumnMetrics m, int lotIdx) {
       final c = cat.sumLotCts(lotIdx);
       final a = cat.sumLotAmt(lotIdx);
       return Container(
-        width: w,
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+        width: m.totalW,
+        padding: EdgeInsets.symmetric(
+            horizontal: 6 * _zoomScale, vertical: 8 * _zoomScale),
         decoration: BoxDecoration(
           border: Border(right: BorderSide(color: theme.dividerColor)),
         ),
         child: Row(
           children: [
-            Expanded(
-              flex: 3,
+            SizedBox(
+              width: m.ctsW,
               child: Text(
                 AppFormatters.formatCts(c, settings),
                 textAlign: TextAlign.right,
-                overflow: TextOverflow.ellipsis,
+                softWrap: false,
                 style: TextStyle(fontSize: sfs, fontWeight: FontWeight.bold),
               ),
             ),
-            const Expanded(flex: 3, child: SizedBox()),
-            Expanded(
-              flex: 4,
+            SizedBox(width: gap + m.rsW + gap),
+            SizedBox(
+              width: m.amtW,
               child: Text(
                 AppFormatters.formatAmt(a, settings),
                 textAlign: TextAlign.right,
-                overflow: TextOverflow.ellipsis,
+                softWrap: false,
                 style: TextStyle(fontSize: sfs, fontWeight: FontWeight.bold),
               ),
             ),
@@ -944,57 +1119,58 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
         children: [
           Container(
             width: srW,
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            padding: EdgeInsets.symmetric(vertical: 8 * _zoomScale),
             alignment: Alignment.center,
             decoration: BoxDecoration(
               border: Border(right: BorderSide(color: theme.dividerColor)),
             ),
             child: Text('TOT',
-                style:
-                    TextStyle(fontSize: sfs - 1, fontWeight: FontWeight.bold)),
+                style: TextStyle(
+                    fontSize: sfs - (1 * _zoomScale),
+                    fontWeight: FontWeight.bold)),
           ),
-          lotSum(directLotW, 1),
-          lotSum(directLotW, 2),
-          lotSum(actionLotW, 3),
-          lotSum(actionLotW, 4),
+          lotSum(m1, 1),
+          lotSum(m2, 2),
+          lotSum(m3, 3),
+          lotSum(m4, 4),
           Container(
-            width: totalBlockW,
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            width: mSum.totalW,
+            padding: EdgeInsets.symmetric(
+                horizontal: 8 * _zoomScale, vertical: 8 * _zoomScale),
             decoration: BoxDecoration(
               border: Border(right: BorderSide(color: theme.dividerColor)),
             ),
             child: Row(
               children: [
-                Expanded(
-                  flex: 3,
+                SizedBox(
+                  width: mSum.ctsW,
                   child: Text(
                     AppFormatters.formatCts(cat.totalCts, settings),
                     textAlign: TextAlign.right,
-                    overflow: TextOverflow.ellipsis,
+                    softWrap: false,
                     style: TextStyle(fontSize: sfs, fontWeight: FontWeight.bold),
                   ),
                 ),
-                const SizedBox(width: 6),
-                Expanded(
-                  flex: 3,
+                SizedBox(width: gap),
+                SizedBox(
+                  width: mSum.avgW,
                   child: Text(
                     AppFormatters.formatRate(cat.avgRs, settings),
                     textAlign: TextAlign.right,
-                    overflow: TextOverflow.ellipsis,
+                    softWrap: false,
                     style: TextStyle(fontSize: sfs, fontWeight: FontWeight.bold),
                   ),
                 ),
-                const SizedBox(width: 6),
-                Expanded(
-                  flex: 4,
+                SizedBox(width: gap),
+                SizedBox(
+                  width: mSum.amtW,
                   child: Text(
                     AppFormatters.formatAmt(cat.totalAmt, settings),
                     textAlign: TextAlign.right,
-                    overflow: TextOverflow.ellipsis,
+                    softWrap: false,
                     style: TextStyle(fontSize: sfs, fontWeight: FontWeight.bold),
                   ),
                 ),
-                const Expanded(flex: 2, child: SizedBox()),
               ],
             ),
           ),
@@ -1010,25 +1186,29 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     ThemeData theme,
     double fs,
     double srW,
-    double directLotW,
-    double actionLotW,
-    double totalBlockW,
+    _LotColumnMetrics m1,
+    _LotColumnMetrics m2,
+    _LotColumnMetrics m3,
+    _LotColumnMetrics m4,
+    _SummaryColumnMetrics mSum,
     double delW,
   ) {
-    final sfs = fs - 1;
+    final sfs = fs - (1 * _zoomScale);
     final bg = theme.colorScheme.secondaryContainer.withValues(alpha: 0.35);
 
     Widget lotAvg(double w, int lotIdx) {
       final avg = cat.avgLotRs(lotIdx);
       return Container(
         width: w,
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+        padding: EdgeInsets.symmetric(
+            horizontal: 6 * _zoomScale, vertical: 7 * _zoomScale),
         alignment: Alignment.centerRight,
         decoration: BoxDecoration(
           border: Border(right: BorderSide(color: theme.dividerColor)),
         ),
         child: Text(
           'Avg: ${AppFormatters.formatRate(avg, settings)}',
+          softWrap: false,
           style: TextStyle(fontSize: sfs, fontWeight: FontWeight.w600),
         ),
       );
@@ -1045,28 +1225,31 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
         children: [
           Container(
             width: srW,
-            padding: const EdgeInsets.symmetric(vertical: 7),
+            padding: EdgeInsets.symmetric(vertical: 7 * _zoomScale),
             alignment: Alignment.center,
             decoration: BoxDecoration(
               border: Border(right: BorderSide(color: theme.dividerColor)),
             ),
             child: Text('AVG',
-                style:
-                    TextStyle(fontSize: sfs - 1, fontWeight: FontWeight.bold)),
+                style: TextStyle(
+                    fontSize: sfs - (1 * _zoomScale),
+                    fontWeight: FontWeight.bold)),
           ),
-          lotAvg(directLotW, 1),
-          lotAvg(directLotW, 2),
-          lotAvg(actionLotW, 3),
-          lotAvg(actionLotW, 4),
+          lotAvg(m1.totalW, 1),
+          lotAvg(m2.totalW, 2),
+          lotAvg(m3.totalW, 3),
+          lotAvg(m4.totalW, 4),
           Container(
-            width: totalBlockW,
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+            width: mSum.totalW,
+            padding: EdgeInsets.symmetric(
+                horizontal: 8 * _zoomScale, vertical: 7 * _zoomScale),
             alignment: Alignment.centerRight,
             decoration: BoxDecoration(
               border: Border(right: BorderSide(color: theme.dividerColor)),
             ),
             child: Text(
               'Block Avg: ${AppFormatters.formatRate(cat.avgRs, settings)}',
+              softWrap: false,
               style: TextStyle(fontSize: sfs, fontWeight: FontWeight.bold),
             ),
           ),
