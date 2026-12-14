@@ -1,7 +1,7 @@
 import 'package:excel/excel.dart' as xl;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:excel_app_cal/main.dart';
+import 'package:excel_app_cal/app/app.dart';
 import 'package:excel_app_cal/models/lot_models.dart';
 import 'package:excel_app_cal/services/excel_service.dart';
 import 'package:excel_app_cal/state/app_state.dart';
