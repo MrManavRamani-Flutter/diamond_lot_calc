@@ -159,5 +159,9 @@ void main() {
     final reAmt = reImported.fold(0.0, (s, c) => s + c.totalAmt);
     expect(reCts, closeTo(771.73, 0.001));
     expect(reAmt, closeTo(11145100.33, 0.01));
+
+    // Verify offline NotoSans PDF generation succeeds
+    final pdfBytes = await ExcelService.buildPdfBytes(state);
+    expect(pdfBytes.length, greaterThan(1000));
   });
 }

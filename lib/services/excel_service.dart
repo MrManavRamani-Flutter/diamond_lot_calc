@@ -4,11 +4,15 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:excel/excel.dart' as xl;
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 import '../models/lot_models.dart';
 import '../state/app_state.dart';
+import '../utils/formatters.dart';
 
 class ExcelService {
   /// Converts 0-based column index to Excel column letters (0 -> A, 26 -> AA).
@@ -476,6 +480,170 @@ class ExcelService {
       ShareParams(
         files: [XFile(filePath)],
         subject: 'Diamond Lot Calculation (.xlsx)',
+        sharePositionOrigin: origin,
+      ),
+    );
+    return filePath;
+  }
+
+  /// Builds PDF bytes using bundled NotoSans TTF fonts so ₹ and all symbols render offline.
+  static Future<Uint8List> buildPdfBytes(AppState state) async {
+    final settings = state.settings;
+    final regularData =
+        await rootBundle.load('assets/fonts/NotoSans-Regular.ttf');
+    final boldData = await rootBundle.load('assets/fonts/NotoSans-Bold.ttf');
+    final regularFont = pw.Font.ttf(regularData);
+    final boldFont = pw.Font.ttf(boldData);
+
+    final doc = pw.Document(
+      theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
+    );
+    final grandCts = state.grandTotalCts;
+
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4.landscape,
+        margin: const pw.EdgeInsets.all(20),
+        build: (context) => [
+          pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Text(
+                '${state.activeSheet.name} - Valuation Report',
+                style:
+                    pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
+              ),
+              pw.Text(
+                AppFormatters.formatDateTime(DateTime.now()),
+                style: const pw.TextStyle(fontSize: 10),
+              ),
+            ],
+          ),
+          pw.SizedBox(height: 12),
+          pw.Text(
+            'Grand Summary',
+            style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.SizedBox(height: 6),
+          pw.TableHelper.fromTextArray(
+            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+            headers: ['Size', 'Total Cts', 'Avg Rate', 'Total Amt', '% Share'],
+            data: [
+              ...state.categories.map((c) {
+                final share = grandCts == 0 ? 0.0 : c.totalCts / grandCts;
+                return [
+                  c.name,
+                  AppFormatters.formatCts(c.totalCts, settings),
+                  AppFormatters.formatRate(c.avgRs, settings),
+                  AppFormatters.formatAmt(c.totalAmt, settings),
+                  AppFormatters.formatPercent(share),
+                ];
+              }),
+              [
+                'GRAND TOTAL',
+                AppFormatters.formatCts(grandCts, settings),
+                AppFormatters.formatRate(state.grandAvgRs, settings),
+                AppFormatters.formatAmt(state.grandTotalAmt, settings),
+                '100.00%',
+              ],
+            ],
+          ),
+          pw.SizedBox(height: 16),
+          ...state.categories.expand((cat) {
+            final nonZeroRows = cat.rows
+                .where((r) => r.totalCts != 0.0 || r.totalAmt != 0.0)
+                .toList();
+            if (nonZeroRows.isEmpty) return <pw.Widget>[];
+            return [
+              pw.Text(
+                'Category: ${cat.name}',
+                style:
+                    pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
+              ),
+              pw.SizedBox(height: 6),
+              pw.TableHelper.fromTextArray(
+                headerStyle:
+                    pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
+                cellStyle: const pw.TextStyle(fontSize: 9),
+                headers: [
+                  'Sr',
+                  settings.lot1Name,
+                  settings.lot2Name,
+                  settings.lot3Name,
+                  settings.lot4Name,
+                  'Total Cts',
+                  'Avg Rate',
+                  'Total Amt',
+                ],
+                data: [
+                  ...nonZeroRows.map((r) => [
+                        '${r.srNo}',
+                        '${AppFormatters.formatCts(r.lot1.cts, settings)} (${AppFormatters.formatAmt(r.lot1.amt, settings)})',
+                        '${AppFormatters.formatCts(r.lot2.cts, settings)} (${AppFormatters.formatAmt(r.lot2.amt, settings)})',
+                        '${AppFormatters.formatCts(r.lot3.cts, settings)} (${AppFormatters.formatAmt(r.lot3.amt, settings)})',
+                        '${AppFormatters.formatCts(r.lot4.cts, settings)} (${AppFormatters.formatAmt(r.lot4.amt, settings)})',
+                        AppFormatters.formatCts(r.totalCts, settings),
+                        AppFormatters.formatRate(r.avgRs, settings),
+                        AppFormatters.formatAmt(r.totalAmt, settings),
+                      ]),
+                  [
+                    'TOT',
+                    AppFormatters.formatCts(cat.sumLotCts(1), settings),
+                    AppFormatters.formatCts(cat.sumLotCts(2), settings),
+                    AppFormatters.formatCts(cat.sumLotCts(3), settings),
+                    AppFormatters.formatCts(cat.sumLotCts(4), settings),
+                    AppFormatters.formatCts(cat.totalCts, settings),
+                    AppFormatters.formatRate(cat.avgRs, settings),
+                    AppFormatters.formatAmt(cat.totalAmt, settings),
+                  ],
+                ],
+              ),
+              pw.SizedBox(height: 14),
+            ];
+          }),
+        ],
+      ),
+    );
+
+    return doc.save();
+  }
+
+  static Future<String?> sharePdf(
+    BuildContext context,
+    AppState state,
+  ) async {
+    final box = context.findRenderObject() as RenderBox?;
+    final origin = box != null
+        ? (box.localToGlobal(Offset.zero) & box.size)
+        : const Rect.fromLTWH(0, 0, 100, 100);
+
+    final bytes = await buildPdfBytes(state);
+    final safeName = state.activeSheet.name
+        .replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_');
+    final fileName = '${safeName}_Report.pdf';
+
+    if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
+      final savedUri = await FilePicker.saveFile(
+        dialogTitle: 'Save PDF Report',
+        fileName: fileName,
+        bytes: bytes,
+      );
+      if (savedUri == null) return null;
+      final savedPath = savedUri.toFilePath();
+      if (!File(savedPath).existsSync()) {
+        await File(savedPath).writeAsBytes(bytes, flush: true);
+      }
+      return savedPath;
+    }
+
+    final dir = await getApplicationDocumentsDirectory();
+    final filePath = '${dir.path}/$fileName';
+    await File(filePath).writeAsBytes(bytes, flush: true);
+
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(filePath)],
+        subject: 'Diamond Lot Valuation Report (PDF)',
         sharePositionOrigin: origin,
       ),
     );

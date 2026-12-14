@@ -50,7 +50,6 @@ class SpreadsheetScreen extends StatefulWidget {
 class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
   double _zoomScale = 0.85;
   final ScrollController _verticalCtrl = ScrollController();
-  final ScrollController _horizontalCtrl = ScrollController();
   final Map<String, GlobalKey> _categoryKeys = {};
 
   GlobalKey _keyForCategory(String catId) =>
@@ -72,7 +71,6 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
   @override
   void dispose() {
     _verticalCtrl.dispose();
-    _horizontalCtrl.dispose();
     super.dispose();
   }
 
@@ -527,41 +525,113 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
               ),
             ),
 
-            // 3. ALL Size Categories in continuous Excel Grid format
-            Scrollbar(
-              controller: _horizontalCtrl,
-              thumbVisibility: true,
-              child: SingleChildScrollView(
-                controller: _horizontalCtrl,
+            // 3. ALL Size Categories with visible Control Bar + Excel Grid
+            for (final cat in state.categories) ...[
+              const SizedBox(height: 12),
+              _buildCategoryControlBar(cat, settings, theme),
+              SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: SizedBox(
                   width: totalGridW,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (final cat in state.categories) ...[
-                        const SizedBox(height: 10),
-                        _buildCategoryExcelBlock(
-                          cat,
-                          settings,
-                          theme,
-                          fs,
-                          srW,
-                          delW,
-                          metrics.lot1,
-                          metrics.lot2,
-                          metrics.lot3,
-                          metrics.lot4,
-                          metrics.summary,
-                        ),
-                      ],
-                    ],
+                  child: _buildCategoryExcelBlock(
+                    cat,
+                    settings,
+                    theme,
+                    fs,
+                    srW,
+                    delW,
+                    metrics.lot1,
+                    metrics.lot2,
+                    metrics.lot3,
+                    metrics.lot4,
+                    metrics.summary,
                   ),
                 ),
               ),
-            ),
+            ],
           ],
         ),
+      ),
+    );
+  }
+
+  static const _defaultCatIds = {
+    'cat_minus2',
+    'cat_minus65',
+    'cat_plus65',
+  };
+
+  Widget _buildCategoryControlBar(
+    SizeCategory cat,
+    AppSettings settings,
+    ThemeData theme,
+  ) {
+    final isExtra = !_defaultCatIds.contains(cat.id);
+    final canDelete = isExtra || widget.appState.categories.length > 3;
+
+    return Container(
+      key: _keyForCategory(cat.id),
+      margin: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.primaryContainer.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: theme.colorScheme.primary.withValues(alpha: 0.3),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.primary,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              cat.name,
+              style: TextStyle(
+                color: theme.colorScheme.onPrimary,
+                fontWeight: FontWeight.bold,
+                fontSize: settings.fontSize,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            '${AppFormatters.formatCts(cat.totalCts, settings)} Cts',
+            style: TextStyle(
+              fontSize: settings.fontSize - 2,
+              fontWeight: FontWeight.w600,
+              color: theme.colorScheme.primary,
+            ),
+          ),
+          const Spacer(),
+          IconButton(
+            icon: const Icon(Icons.edit_outlined, size: 18),
+            tooltip: 'Rename Table',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => _renameCategoryDialog(cat),
+          ),
+          if (canDelete)
+            IconButton(
+              icon: const Icon(Icons.delete_outline,
+                  size: 18, color: Colors.red),
+              tooltip: 'Delete Extra Table',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => _confirmDeleteCategory(cat),
+            ),
+          const SizedBox(width: 4),
+          FilledButton.tonalIcon(
+            onPressed: () => widget.appState.addRow(cat.id),
+            icon: const Icon(Icons.add, size: 16),
+            label: const Text('Add Row'),
+            style: FilledButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -580,7 +650,6 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     _SummaryColumnMetrics mSum,
   ) {
     return Column(
-      key: _keyForCategory(cat.id),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildGroupHeaderRow(
@@ -649,14 +718,6 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
           m4,
           mSum,
           delW,
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-          child: OutlinedButton.icon(
-            onPressed: () => widget.appState.addRow(cat.id),
-            icon: const Icon(Icons.add_circle_outline, size: 18),
-            label: Text('Add New Row to ${cat.name}'),
-          ),
         ),
       ],
     );

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'models/lot_models.dart';
 import 'screens/history_screen.dart';
+import 'screens/pdf_preview_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/splash_screen.dart';
 import 'screens/spreadsheet_screen.dart';
@@ -118,11 +119,19 @@ class _HomeShellState extends State<HomeShell> {
     if (_busy) return;
     try {
       final files = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['xlsx'],
+        type: Platform.isIOS ? FileType.any : FileType.custom,
+        allowedExtensions: Platform.isIOS ? null : ['xlsx'],
       );
       if (files.isEmpty) return;
       final file = files.first;
+      if (!file.name.toLowerCase().endsWith('.xlsx')) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Please select an .xlsx Excel file')),
+          );
+        }
+        return;
+      }
       if (file.path == null) return;
       final bytes = await File(file.path!).readAsBytes();
       final parsed = ExcelService.parseExcelBytes(bytes);
@@ -179,6 +188,15 @@ class _HomeShellState extends State<HomeShell> {
         );
       }
     }
+  }
+
+  Future<void> _handlePdfPreview() async {
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PdfPreviewScreen(appState: widget.appState),
+      ),
+    );
   }
 
   void _selectTab(int idx) {
@@ -353,6 +371,11 @@ class _HomeShellState extends State<HomeShell> {
               tooltip: 'Export Excel (.xlsx)',
               onPressed: _handleExcelExport,
             ),
+            IconButton(
+              icon: const Icon(Icons.picture_as_pdf_outlined),
+              tooltip: 'PDF Preview & Share',
+              onPressed: _handlePdfPreview,
+            ),
           ],
           if (_tabIndex == 0 && state.sheets.length > 1)
             PopupMenuButton<int>(
@@ -474,6 +497,14 @@ class _HomeShellState extends State<HomeShell> {
                 onTap: () {
                   Navigator.of(context).pop();
                   _handleExcelExport();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.picture_as_pdf_outlined),
+                title: const Text('PDF Preview & Share'),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  _handlePdfPreview();
                 },
               ),
               const Divider(),

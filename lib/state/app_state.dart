@@ -484,7 +484,19 @@ class AppState extends ChangeNotifier {
     if (trimmed.isEmpty) return;
     final cat = _findCategory(categoryId);
     if (cat == null) return;
+    final oldName = cat.name;
     cat.name = trimmed;
+    _addHistory(
+      HistoryEntry(
+        id: _uid(),
+        timestamp: DateTime.now(),
+        categoryId: cat.id,
+        categoryName: trimmed,
+        lotLabel: 'Category',
+        action: HistoryAction.update,
+        note: 'Renamed table "$oldName" → "$trimmed"',
+      ),
+    );
     notifyListeners();
     await _saveAll();
   }
