@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/lot_models.dart';
 import '../state/app_state.dart';
+import '../utils/formatters.dart';
 
 class SettingsScreen extends StatefulWidget {
   final AppState appState;
@@ -21,6 +22,26 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  bool _fetchingRate = false;
+
+  Future<void> _refreshRate() async {
+    if (_fetchingRate) return;
+    setState(() => _fetchingRate = true);
+    final rate = await widget.appState.refreshLiveUsdRate();
+    if (mounted) {
+      setState(() => _fetchingRate = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            rate != null
+                ? 'Live rate updated: 1 USD = ₹${rate.toStringAsFixed(2)}'
+                : 'Could not fetch live rate (offline). Using saved rate ₹${widget.appState.settings.usdRate.toStringAsFixed(2)}.',
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> _editLotNamesDialog() async {
     final s = widget.appState.settings;
     final c1 = TextEditingController(text: s.lot1Name);
@@ -155,6 +176,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final s = state.settings;
     if (s.currencyCode == nextCode) return;
 
+    // Fetch latest live rate before converting
+    setState(() => _fetchingRate = true);
+    await state.refreshLiveUsdRate(silent: true);
+    if (!mounted) return;
+    setState(() => _fetchingRate = false);
+
     final hasData = state.sheets.any((sh) =>
         sh.categories.any((c) => c.totalAmt != 0.0 || c.totalCts != 0.0));
 
@@ -253,13 +280,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                           const Divider(height: 1),
                           ListTile(
-                            title: Text('USD Exchange Rate',
+                            title: Text('Live USD Rate',
                                 style: TextStyle(fontSize: fs)),
                             subtitle: Text(
-                                '1 USD = ₹${s.usdRate.toStringAsFixed(2)}',
-                                style: TextStyle(fontSize: fs - 2)),
-                            trailing: const Icon(Icons.edit_outlined, size: 18),
-                            onTap: _editUsdRateDialog,
+                              s.usdRateUpdatedAt != null
+                                  ? '1 USD = ₹${s.usdRate.toStringAsFixed(2)} • ${AppFormatters.formatDateTime(s.usdRateUpdatedAt!)}'
+                                  : '1 USD = ₹${s.usdRate.toStringAsFixed(2)} (Tap refresh for live)',
+                              style: TextStyle(fontSize: fs - 2),
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (_fetchingRate)
+                                  const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2),
+                                  )
+                                else
+                                  IconButton(
+                                    icon: const Icon(Icons.refresh, size: 20),
+                                    tooltip: 'Fetch Live USD/INR Rate',
+                                    onPressed: _refreshRate,
+                                  ),
+                                IconButton(
+                                  icon:
+                                      const Icon(Icons.edit_outlined, size: 18),
+                                  tooltip: 'Manual Override',
+                                  onPressed: _editUsdRateDialog,
+                                ),
+                              ],
+                            ),
                           ),
                           const Divider(height: 1),
                           ListTile(

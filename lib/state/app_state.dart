@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/lot_models.dart';
@@ -95,6 +96,9 @@ class AppState extends ChangeNotifier {
 
     _isLoaded = true;
     notifyListeners();
+
+    // Silently refresh live USD/INR rate in background (non-blocking)
+    refreshLiveUsdRate(silent: true);
   }
 
   Future<void> _saveAll() async {
@@ -529,6 +533,42 @@ class AppState extends ChangeNotifier {
     _settings = newSettings;
     notifyListeners();
     await _saveAll();
+  }
+
+  /// Fetches the live USD -> INR rate from open exchange APIs with fallback.
+  Future<double?> refreshLiveUsdRate({bool silent = false}) async {
+    final endpoints = [
+      'https://open.er-api.com/v6/latest/USD',
+      'https://api.frankfurter.app/latest?from=USD&to=INR',
+    ];
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      for (final url in endpoints) {
+        try {
+          final req = await client.getUrl(Uri.parse(url));
+          final res = await req.close().timeout(const Duration(seconds: 5));
+          if (res.statusCode == 200) {
+            final body = await res.transform(utf8.decoder).join();
+            final json = jsonDecode(body) as Map<String, dynamic>;
+            final rates = json['rates'] as Map<String, dynamic>?;
+            final inr = (rates?['INR'] as num?)?.toDouble();
+            if (inr != null && inr > 1.0) {
+              _settings.usdRate = inr;
+              _settings.usdRateUpdatedAt = DateTime.now();
+              notifyListeners();
+              await _saveAll();
+              return inr;
+            }
+          }
+        } catch (_) {
+          // Try next fallback endpoint
+        }
+      }
+    } finally {
+      client.close(force: true);
+    }
+    if (!silent) notifyListeners();
+    return null;
   }
 
   /// Multiplies/divides all sheet rates & amounts when converting between INR and USD.
