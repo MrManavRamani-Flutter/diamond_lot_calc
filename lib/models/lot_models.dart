@@ -267,32 +267,59 @@ class SavedLotSheet {
   String name;
   List<SizeCategory> categories;
   List<HistoryEntry> history;
+  DateTime createdAt;
+  DateTime updatedAt;
+  DateTime lastOpenedAt;
 
   SavedLotSheet({
     required this.id,
     required this.name,
     required this.categories,
     List<HistoryEntry>? history,
-  }) : history = history ?? [];
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    DateTime? lastOpenedAt,
+  })  : history = history ?? [],
+        createdAt = createdAt ?? DateTime.now(),
+        updatedAt = updatedAt ?? DateTime.now(),
+        lastOpenedAt = lastOpenedAt ?? DateTime.now();
+
+  double get totalCts => categories.fold(0.0, (sum, c) => sum + c.totalCts);
+  double get totalAmt => categories.fold(0.0, (sum, c) => sum + c.totalAmt);
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
         'categories': categories.map((c) => c.toJson()).toList(),
         'history': history.map((h) => h.toJson()).toList(),
+        'createdAt': createdAt.toIso8601String(),
+        'updatedAt': updatedAt.toIso8601String(),
+        'lastOpenedAt': lastOpenedAt.toIso8601String(),
       };
 
-  factory SavedLotSheet.fromJson(Map<String, dynamic> json) => SavedLotSheet(
-        id: json['id'] as String,
-        name: json['name'] as String,
-        categories: (json['categories'] as List<dynamic>)
-            .map((e) => SizeCategory.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        history: (json['history'] as List<dynamic>?)
-                ?.map((e) => HistoryEntry.fromJson(e as Map<String, dynamic>))
-                .toList() ??
-            [],
-      );
+  factory SavedLotSheet.fromJson(Map<String, dynamic> json) {
+    final now = DateTime.now();
+    return SavedLotSheet(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      categories: (json['categories'] as List<dynamic>)
+          .map((e) => SizeCategory.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      history: (json['history'] as List<dynamic>?)
+              ?.map((e) => HistoryEntry.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          [],
+      createdAt: json['createdAt'] != null
+          ? (DateTime.tryParse(json['createdAt'] as String) ?? now)
+          : now,
+      updatedAt: json['updatedAt'] != null
+          ? (DateTime.tryParse(json['updatedAt'] as String) ?? now)
+          : now,
+      lastOpenedAt: json['lastOpenedAt'] != null
+          ? (DateTime.tryParse(json['lastOpenedAt'] as String) ?? now)
+          : now,
+    );
+  }
 }
 
 enum AppThemePreset {
@@ -308,9 +335,7 @@ enum AppThemePreset {
 }
 
 class AppSettings {
-  String currencyCode; // 'INR' or 'USD'
-  double usdRate; // 1 USD = X INR
-  DateTime? usdRateUpdatedAt;
+  String currencyCode; // Always 'INR'
   int ctsDecimals; // 2 or 3
   int rateDecimals; // 0 or 2
   double fontSize; // 12.0 to 20.0
@@ -323,8 +348,6 @@ class AppSettings {
 
   AppSettings({
     this.currencyCode = 'INR',
-    this.usdRate = 85.0,
-    this.usdRateUpdatedAt,
     this.ctsDecimals = 2,
     this.rateDecimals = 0,
     this.fontSize = 14.0,
@@ -336,7 +359,7 @@ class AppSettings {
     this.lot4Name = 'Lot 4 (- Remove)',
   });
 
-  String get currencySymbol => currencyCode == 'USD' ? '\$' : '₹';
+  String get currencySymbol => '₹';
 
   String getLotName(int index) {
     switch (index) {
@@ -354,9 +377,7 @@ class AppSettings {
   }
 
   Map<String, dynamic> toJson() => {
-        'currencyCode': currencyCode,
-        'usdRate': usdRate,
-        'usdRateUpdatedAt': usdRateUpdatedAt?.toIso8601String(),
+        'currencyCode': 'INR',
         'ctsDecimals': ctsDecimals,
         'rateDecimals': rateDecimals,
         'fontSize': fontSize,
@@ -369,12 +390,7 @@ class AppSettings {
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
-        currencyCode: (json['currencyCode'] as String?) ?? 'INR',
-        usdRate: ((json['usdRate'] as num?)?.toDouble() ?? 85.0)
-            .clamp(1.0, 10000.0),
-        usdRateUpdatedAt: json['usdRateUpdatedAt'] != null
-            ? DateTime.tryParse(json['usdRateUpdatedAt'] as String)
-            : null,
+        currencyCode: 'INR',
         ctsDecimals: (json['ctsDecimals'] as int?) ?? 2,
         rateDecimals: (json['rateDecimals'] as int?) ?? 0,
         fontSize: ((json['fontSize'] as num?)?.toDouble() ?? 14.0).clamp(12.0, 20.0),

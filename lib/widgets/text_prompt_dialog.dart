@@ -44,11 +44,17 @@ class TextPromptDialog extends StatefulWidget {
 
 class _TextPromptDialogState extends State<TextPromptDialog> {
   late final TextEditingController _ctrl;
+  String? _errorText;
 
   @override
   void initState() {
     super.initState();
     _ctrl = TextEditingController(text: widget.initialValue);
+    _ctrl.addListener(() {
+      if (_errorText != null) {
+        setState(() => _errorText = null);
+      }
+    });
   }
 
   @override
@@ -63,8 +69,13 @@ class _TextPromptDialogState extends State<TextPromptDialog> {
   }
 
   void _submit([String? value]) {
+    final trimmed = (value ?? _ctrl.text).trim();
+    if (trimmed.isEmpty) {
+      setState(() => _errorText = 'Please enter a valid value');
+      return;
+    }
     FocusManager.instance.primaryFocus?.unfocus();
-    Navigator.of(context).pop(value ?? _ctrl.text);
+    Navigator.of(context).pop(trimmed);
   }
 
   @override
@@ -77,6 +88,7 @@ class _TextPromptDialogState extends State<TextPromptDialog> {
         keyboardType: widget.keyboardType,
         decoration: InputDecoration(
           labelText: widget.labelText,
+          errorText: _errorText,
           border: const OutlineInputBorder(),
         ),
         onSubmitted: _submit,
@@ -94,3 +106,4 @@ class _TextPromptDialogState extends State<TextPromptDialog> {
     );
   }
 }
+

@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/lot_models.dart';
 import '../state/app_state.dart';
-import '../utils/formatters.dart';
 import '../widgets/text_prompt_dialog.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -23,25 +22,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  bool _fetchingRate = false;
-
-  Future<void> _refreshRate() async {
-    if (_fetchingRate) return;
-    setState(() => _fetchingRate = true);
-    final rate = await widget.appState.refreshLiveUsdRate();
-    if (mounted) {
-      setState(() => _fetchingRate = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            rate != null
-                ? 'Live rate updated: 1 USD = ₹${rate.toStringAsFixed(2)}'
-                : 'Could not fetch live rate (offline). Using saved rate ₹${widget.appState.settings.usdRate.toStringAsFixed(2)}.',
-          ),
-        ),
-      );
-    }
-  }
+  double? _draggingFontSize;
 
   Future<void> _editLotNamesDialog() async {
     final s = widget.appState.settings;
@@ -72,73 +53,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (newName != null && newName.trim().isNotEmpty) {
       await widget.appState.renameCategory(cat.id, newName);
     }
-  }
-
-  Future<void> _editUsdRateDialog() async {
-    final s = widget.appState.settings;
-    final rateStr = await TextPromptDialog.show(
-      context,
-      title: 'USD Exchange Rate',
-      initialValue: s.usdRate.toStringAsFixed(2),
-      labelText: '1 USD = ? INR (₹)',
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-    );
-    final parsed = double.tryParse((rateStr ?? '').trim());
-    if (parsed != null && parsed > 0) {
-      await widget.appState.setManualUsdRate(parsed);
-    }
-  }
-
-  Future<void> _switchCurrency(String nextCode) async {
-    final state = widget.appState;
-    final s = state.settings;
-    if (s.currencyCode == nextCode) return;
-
-    // Fetch latest live rate before converting
-    setState(() => _fetchingRate = true);
-    await state.refreshLiveUsdRate(silent: true);
-    if (!mounted) return;
-    setState(() => _fetchingRate = false);
-
-    final hasData = state.sheets.any((sh) =>
-        sh.categories.any((c) => c.totalAmt != 0.0 || c.totalCts != 0.0));
-
-    String? choice = 'symbol';
-    if (hasData) {
-      choice = await showDialog<String>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text('Switch to $nextCode?'),
-          content: Text(
-            nextCode == 'USD'
-                ? 'Convert all existing ₹ amounts to \$ using 1 USD = ₹${s.usdRate.toStringAsFixed(2)}?'
-                : 'Convert all existing \$ amounts to ₹ using 1 USD = ₹${s.usdRate.toStringAsFixed(2)}?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            OutlinedButton(
-              onPressed: () => Navigator.of(ctx).pop('symbol'),
-              child: const Text('Symbol Only'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop('convert'),
-              child: const Text('Convert Values'),
-            ),
-          ],
-        ),
-      );
-    }
-
-    if (choice == null) return;
-    if (choice == 'convert') {
-      final factor = nextCode == 'USD' ? (1.0 / s.usdRate) : s.usdRate;
-      await state.convertAllRates(factor);
-    }
-    s.currencyCode = nextCode;
-    await state.updateSettings(s);
   }
 
   @override
@@ -178,99 +92,92 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   children: [
                     Card(
                       child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           ListTile(
+                            leading: const Icon(Icons.currency_rupee),
                             title: Text('Currency', style: TextStyle(fontSize: fs)),
-                            subtitle: Text(
-                                s.currencyCode == 'INR'
-                                    ? 'Indian Rupee (₹)'
-                                    : 'US Dollar (\$)',
+                            subtitle: Text('Indian Rupee (₹) — Offline Ready',
                                 style: TextStyle(fontSize: fs - 2)),
-                            trailing: SegmentedButton<String>(
-                              segments: const [
-                                ButtonSegment(value: 'INR', label: Text('₹ INR')),
-                                ButtonSegment(value: 'USD', label: Text('\$ USD')),
-                              ],
-                              selected: {s.currencyCode},
-                              onSelectionChanged: (val) =>
-                                  _switchCurrency(val.first),
-                            ),
                           ),
                           const Divider(height: 1),
-                          ListTile(
-                            title: Text('Live USD Rate',
-                                style: TextStyle(fontSize: fs)),
-                            subtitle: Text(
-                              s.usdRateUpdatedAt != null
-                                  ? '1 USD = ₹${s.usdRate.toStringAsFixed(2)} • ${AppFormatters.formatDateTime(s.usdRateUpdatedAt!)}'
-                                  : '1 USD = ₹${s.usdRate.toStringAsFixed(2)} (Tap refresh for live)',
-                              style: TextStyle(fontSize: fs - 2),
-                            ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                if (_fetchingRate)
-                                  const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2),
-                                  )
-                                else
-                                  IconButton(
-                                    icon: const Icon(Icons.refresh, size: 20),
-                                    tooltip: 'Fetch Live USD/INR Rate',
-                                    onPressed: _refreshRate,
+                                Text('Carats (Cts) Decimals',
+                                    style: TextStyle(
+                                        fontSize: fs,
+                                        fontWeight: FontWeight.w500)),
+                                const SizedBox(height: 4),
+                                Text(
+                                  s.ctsDecimals == 2
+                                      ? '0.00 (2 decimals)'
+                                      : '0.000 (3 decimals)',
+                                  style: TextStyle(
+                                      fontSize: fs - 2,
+                                      color: theme.colorScheme.onSurfaceVariant),
+                                ),
+                                const SizedBox(height: 10),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: SegmentedButton<int>(
+                                    segments: const [
+                                      ButtonSegment(
+                                          value: 2, label: Text('0.00 (2 dec)')),
+                                      ButtonSegment(
+                                          value: 3, label: Text('0.000 (3 dec)')),
+                                    ],
+                                    selected: {s.ctsDecimals},
+                                    onSelectionChanged: (val) {
+                                      s.ctsDecimals = val.first;
+                                      state.updateSettings(s);
+                                    },
                                   ),
-                                IconButton(
-                                  icon:
-                                      const Icon(Icons.edit_outlined, size: 18),
-                                  tooltip: 'Manual Override',
-                                  onPressed: _editUsdRateDialog,
                                 ),
                               ],
                             ),
                           ),
                           const Divider(height: 1),
-                          ListTile(
-                            title: Text('Carats (Cts) Decimals',
-                                style: TextStyle(fontSize: fs)),
-                            subtitle: Text(
-                                s.ctsDecimals == 2
-                                    ? '0.00 (2 decimals)'
-                                    : '0.000 (3 decimals)',
-                                style: TextStyle(fontSize: fs - 2)),
-                            trailing: SegmentedButton<int>(
-                              segments: const [
-                                ButtonSegment(value: 2, label: Text('0.00')),
-                                ButtonSegment(value: 3, label: Text('0.000')),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('Rate Decimals',
+                                    style: TextStyle(
+                                        fontSize: fs,
+                                        fontWeight: FontWeight.w500)),
+                                const SizedBox(height: 4),
+                                Text(
+                                  s.rateDecimals == 0
+                                      ? 'Whole number (₹1,250)'
+                                      : '2 decimals (₹1,250.00)',
+                                  style: TextStyle(
+                                      fontSize: fs - 2,
+                                      color: theme.colorScheme.onSurfaceVariant),
+                                ),
+                                const SizedBox(height: 10),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: SegmentedButton<int>(
+                                    segments: const [
+                                      ButtonSegment(
+                                          value: 0, label: Text('0 (Whole)')),
+                                      ButtonSegment(
+                                          value: 2, label: Text('0.00 (2 dec)')),
+                                    ],
+                                    selected: {s.rateDecimals},
+                                    onSelectionChanged: (val) {
+                                      s.rateDecimals = val.first;
+                                      state.updateSettings(s);
+                                    },
+                                  ),
+                                ),
                               ],
-                              selected: {s.ctsDecimals},
-                              onSelectionChanged: (val) {
-                                s.ctsDecimals = val.first;
-                                state.updateSettings(s);
-                              },
-                            ),
-                          ),
-                          const Divider(height: 1),
-                          ListTile(
-                            title: Text('Rate Decimals',
-                                style: TextStyle(fontSize: fs)),
-                            subtitle: Text(
-                                s.rateDecimals == 0
-                                    ? 'Whole number'
-                                    : '2 decimals (.00)',
-                                style: TextStyle(fontSize: fs - 2)),
-                            trailing: SegmentedButton<int>(
-                              segments: const [
-                                ButtonSegment(value: 0, label: Text('0')),
-                                ButtonSegment(value: 2, label: Text('0.00')),
-                              ],
-                              selected: {s.rateDecimals},
-                              onSelectionChanged: (val) {
-                                s.rateDecimals = val.first;
-                                state.updateSettings(s);
-                              },
                             ),
                           ),
                         ],
@@ -288,15 +195,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         children: [
                           ListTile(
                             title: Text(
-                                'Font Size (${s.fontSize.toStringAsFixed(0)} px)',
+                                'Font Size (${(_draggingFontSize ?? s.fontSize).toStringAsFixed(0)} px)',
                                 style: TextStyle(fontSize: fs)),
                             subtitle: Slider(
-                              value: s.fontSize,
+                              value: _draggingFontSize ?? s.fontSize,
                               min: 12.0,
                               max: 20.0,
                               divisions: 8,
-                              label: '${s.fontSize.toStringAsFixed(0)} px',
+                              label:
+                                  '${(_draggingFontSize ?? s.fontSize).toStringAsFixed(0)} px',
                               onChanged: (v) {
+                                setState(() => _draggingFontSize = v);
+                              },
+                              onChangeEnd: (v) {
+                                setState(() => _draggingFontSize = null);
                                 s.fontSize = v;
                                 state.updateSettings(s);
                               },

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:excel/excel.dart' as xl;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -6,6 +7,7 @@ import 'package:excel_app_cal/main.dart';
 import 'package:excel_app_cal/models/lot_models.dart';
 import 'package:excel_app_cal/services/excel_service.dart';
 import 'package:excel_app_cal/state/app_state.dart';
+import 'package:excel_app_cal/utils/formatters.dart';
 
 void main() {
   setUp(() {
@@ -163,19 +165,69 @@ void main() {
     // Verify offline NotoSans PDF generation succeeds
     final pdfBytes = await ExcelService.buildPdfBytes(state);
     expect(pdfBytes.length, greaterThan(1000));
+  });
 
-    // Verify currency conversion INR -> USD -> INR accuracy
-    final beforeAmt = state.grandTotalAmt;
-    await state.convertAllRates(1.0 / 85.0);
-    expect(state.grandTotalAmt, closeTo(beforeAmt / 85.0, 0.01));
-    await state.convertAllRates(85.0);
-    expect(state.grandTotalAmt, closeTo(beforeAmt, 0.1));
+  test('Regression checks: deleteSheet reset, Undo safety, Excel <5 rows, -0.0 formatter', () async {
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState();
+    await state.init();
 
-    // Verify manual USD rate change logs in History without altering existing sheet entries
-    final lockedAmt = state.grandTotalAmt;
-    await state.setManualUsdRate(86.50);
-    expect(state.settings.usdRate, 86.50);
-    expect(state.grandTotalAmt, closeTo(lockedAmt, 0.001));
-    expect(state.history.first.action, HistoryAction.rateChange);
+    // 1. Multi-sheet deleteSheet index shift & last-sheet blank reset
+    await state.createSheet('Kapan 1');
+    await state.createSheet('Kapan 2');
+    expect(state.sheets.length, 3);
+    expect(state.activeSheet.name, 'Kapan 2');
+    await state.deleteSheet(state.sheets.first.id);
+    expect(state.sheets.length, 2);
+    expect(state.activeSheet.name, 'Kapan 2');
+
+    while (state.sheets.length > 1) {
+      await state.deleteSheet(state.sheets.first.id);
+    }
+    await state.deleteSheet(state.sheets.first.id);
+    expect(state.sheets.length, 1);
+    expect(state.activeSheet.name, 'Main Sheet');
+    expect(state.categories.length, 3);
+    expect(state.grandTotalCts, 0.0);
+
+    // 2. addToLot3 with 0 cts must not create no-op history
+    final cat = state.categories.first;
+    final row = cat.rows.first;
+    await state.addToLot3(categoryId: cat.id, rowId: row.id, cts: 0.0, rs: 500.0);
+    expect(state.history.isEmpty, isTrue);
+
+    // 3. Direct update supersedes older incremental +/- undo entries
+    await state.addToLot3(categoryId: cat.id, rowId: row.id, cts: 5.0, rs: 100.0);
+    final addEntry = state.history.first;
+    expect(addEntry.canUndo, isTrue);
+    await state.updateDirectLot(
+      categoryId: cat.id,
+      rowId: row.id,
+      lotIndex: 3,
+      cts: 20.0,
+      rs: 150.0,
+    );
+    expect(addEntry.canUndo, isFalse);
+
+    // 4. Formatter normalizes -0.0
+    expect(AppFormatters.formatCts(-0.0, state.settings), '0.00');
+    expect(AppFormatters.formatRate(-0.0, state.settings), '₹0');
+    expect(AppFormatters.formatAmt(-0.0, state.settings), '₹0');
+
+    // 5. Excel import with < 5 rows must not throw ArgumentError
+    final tinyExcel = xl.Excel.createExcel();
+    final sh = tinyExcel['Sheet1'];
+    sh.cell(xl.CellIndex.indexByString('A1')).value = xl.TextCellValue('-2');
+    sh.cell(xl.CellIndex.indexByString('A2')).value = xl.TextCellValue('Sr');
+    sh.cell(xl.CellIndex.indexByString('B2')).value = xl.TextCellValue('Cts');
+    sh.cell(xl.CellIndex.indexByString('A3')).value = xl.IntCellValue(1);
+    sh.cell(xl.CellIndex.indexByString('B3')).value = xl.DoubleCellValue(2.5);
+    sh.cell(xl.CellIndex.indexByString('C3')).value = xl.DoubleCellValue(1000);
+    final tinyParsed = ExcelService.parseExcelBytes(
+      Uint8List.fromList(tinyExcel.encode()!),
+    );
+    expect(tinyParsed.length, 1);
+    expect(tinyParsed.first.rows.length, 1);
+    expect(tinyParsed.first.totalCts, closeTo(2.5, 0.001));
   });
 }

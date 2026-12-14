@@ -98,6 +98,16 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     }
   }
 
+  void _pruneStaleControllers(List<SizeCategory> categories) {
+    final activeIds = categories.map((c) => c.id).toSet();
+    final staleScrollIds =
+        _hScrollCtrls.keys.where((id) => !activeIds.contains(id)).toList();
+    for (final id in staleScrollIds) {
+      _hScrollCtrls.remove(id)?.dispose();
+    }
+    _categoryKeys.removeWhere((id, _) => !activeIds.contains(id));
+  }
+
   @override
   void dispose() {
     _verticalCtrl.dispose();
@@ -107,16 +117,17 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     super.dispose();
   }
 
-  double _measureText(String text, TextStyle style) {
+  double _measureText(String text, TextStyle style, TextScaler textScaler) {
     final painter = TextPainter(
       text: TextSpan(text: text, style: style),
       maxLines: 1,
       textDirection: TextDirection.ltr,
+      textScaler: textScaler,
     )..layout();
     return painter.width;
   }
 
-  /// Dynamically measures longest Cts, Rate, and Amt strings with TextPainter so no cell ever ellipsizes.
+  /// Dynamically measures widest Cts, Rate, and Amt strings by pixel width so no cell ever clips/ellipsizes.
   ({
     _LotColumnMetrics lot1,
     _LotColumnMetrics lot2,
@@ -127,6 +138,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     List<SizeCategory> categories,
     AppSettings settings,
     double fs,
+    TextScaler textScaler,
   ) {
     final gap = 6.0 * _zoomScale;
     final hPad = (14.0 * _zoomScale) + 2.0;
@@ -140,35 +152,38 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     );
 
     _LotColumnMetrics measureLot(int lotIdx, {double extraBtnW = 0.0}) {
-      String maxCtsStr = '000.00';
-      String maxRsStr = '${settings.currencySymbol}00,000';
-      String maxAmtStr = '${settings.currencySymbol}0,00,000';
+      double ctsW = math.max(
+          52.0 * _zoomScale, _measureText('000.00', valStyle, textScaler) + 8);
+      double rsW = math.max(
+          58.0 * _zoomScale, _measureText('₹00,000', rateStyle, textScaler) + 8);
+      double amtW = math.max(
+          76.0 * _zoomScale, _measureText('₹0,00,000', valStyle, textScaler) + 10);
 
       for (final cat in categories) {
         final tc = AppFormatters.formatCts(cat.sumLotCts(lotIdx), settings);
-        if (tc.length > maxCtsStr.length) maxCtsStr = tc;
+        ctsW = math.max(ctsW, _measureText(tc, valStyle, textScaler) + 8);
         final ar =
             'Avg: ${AppFormatters.formatRate(cat.avgLotRs(lotIdx), settings)}';
-        if (ar.length > maxRsStr.length) maxRsStr = ar;
+        rsW = math.max(rsW, _measureText(ar, rateStyle, textScaler) + 8);
         final ta = AppFormatters.formatAmt(cat.sumLotAmt(lotIdx), settings);
-        if (ta.length > maxAmtStr.length) maxAmtStr = ta;
+        amtW = math.max(amtW, _measureText(ta, valStyle, textScaler) + 10);
 
         for (final row in cat.rows) {
           final l = row.getLot(lotIdx);
-          if (l.cts != 0.0 || l.amt != 0.0) {
+          if (l.cts.abs() > 1e-9 || l.rs.abs() > 1e-9 || l.amt.abs() > 1e-9) {
             final rc = AppFormatters.formatCts(l.cts, settings);
-            if (rc.length > maxCtsStr.length) maxCtsStr = rc;
-            final rr = AppFormatters.formatRate(l.effectiveRs, settings);
-            if (rr.length > maxRsStr.length) maxRsStr = rr;
+            ctsW = math.max(ctsW, _measureText(rc, valStyle, textScaler) + 8);
+            final rr = AppFormatters.formatRate(
+              lotIdx <= 2 ? l.rs : l.effectiveRs,
+              settings,
+            );
+            rsW = math.max(rsW, _measureText(rr, rateStyle, textScaler) + 8);
             final ra = AppFormatters.formatAmt(l.amt, settings);
-            if (ra.length > maxAmtStr.length) maxAmtStr = ra;
+            amtW = math.max(amtW, _measureText(ra, valStyle, textScaler) + 10);
           }
         }
       }
 
-      final ctsW = math.max(52.0 * _zoomScale, _measureText(maxCtsStr, valStyle) + 8);
-      final rsW = math.max(58.0 * _zoomScale, _measureText(maxRsStr, rateStyle) + 8);
-      final amtW = math.max(76.0 * _zoomScale, _measureText(maxAmtStr, valStyle) + 10);
       final totalW = ctsW + rsW + amtW + (gap * 2) + hPad + extraBtnW;
 
       return _LotColumnMetrics(
@@ -179,32 +194,33 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
       );
     }
 
-    // Measure Row Summary block
-    String maxSCts = '000.00';
-    String maxSAvg = '${settings.currencySymbol}00,000';
-    String maxSAmt = '${settings.currencySymbol}0,00,000';
+    // Measure Row Summary block by pixel width
+    double sCtsW = math.max(
+        56.0 * _zoomScale, _measureText('000.00', valStyle, textScaler) + 8);
+    double sAvgW = math.max(
+        66.0 * _zoomScale, _measureText('₹00,000', valStyle, textScaler) + 8);
+    double sAmtW = math.max(
+        88.0 * _zoomScale, _measureText('₹0,00,000', valStyle, textScaler) + 10);
 
     for (final cat in categories) {
       final cc = AppFormatters.formatCts(cat.totalCts, settings);
-      if (cc.length > maxSCts.length) maxSCts = cc;
+      sCtsW = math.max(sCtsW, _measureText(cc, valStyle, textScaler) + 8);
       final ca = AppFormatters.formatRate(cat.avgRs, settings);
-      if (ca.length > maxSAvg.length) maxSAvg = ca;
+      sAvgW = math.max(sAvgW, _measureText(ca, valStyle, textScaler) + 8);
       final cm = AppFormatters.formatAmt(cat.totalAmt, settings);
-      if (cm.length > maxSAmt.length) maxSAmt = cm;
+      sAmtW = math.max(sAmtW, _measureText(cm, valStyle, textScaler) + 10);
       for (final row in cat.rows) {
         final rc = AppFormatters.formatCts(row.totalCts, settings);
-        if (rc.length > maxSCts.length) maxSCts = rc;
+        sCtsW = math.max(sCtsW, _measureText(rc, valStyle, textScaler) + 8);
         final ra = AppFormatters.formatRate(row.avgRs, settings);
-        if (ra.length > maxSAvg.length) maxSAvg = ra;
+        sAvgW = math.max(sAvgW, _measureText(ra, valStyle, textScaler) + 8);
         final rm = AppFormatters.formatAmt(row.totalAmt, settings);
-        if (rm.length > maxSAmt.length) maxSAmt = rm;
+        sAmtW = math.max(sAmtW, _measureText(rm, valStyle, textScaler) + 10);
       }
     }
 
-    final sCtsW = math.max(56.0 * _zoomScale, _measureText(maxSCts, valStyle) + 8);
-    final sAvgW = math.max(66.0 * _zoomScale, _measureText(maxSAvg, valStyle) + 8);
-    final sAmtW = math.max(88.0 * _zoomScale, _measureText(maxSAmt, valStyle) + 10);
-    final sPctW = math.max(54.0 * _zoomScale, _measureText('100.00%', rateStyle) + 10);
+    final sPctW = math.max(
+        54.0 * _zoomScale, _measureText('100.00%', rateStyle, textScaler) + 10);
     final sTotalW =
         sCtsW + sAvgW + sAmtW + sPctW + (gap * 3) + (18.0 * _zoomScale) + 2.0;
 
@@ -401,12 +417,18 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     final state = widget.appState;
     final settings = state.settings;
     final theme = Theme.of(context);
+    _pruneStaleControllers(state.categories);
 
     final fs = settings.fontSize * _zoomScale;
     final srW = 44.0 * _zoomScale;
     final delW = 42.0 * _zoomScale;
 
-    final metrics = _computeColumnMetrics(state.categories, settings, fs);
+    final metrics = _computeColumnMetrics(
+      state.categories,
+      settings,
+      fs,
+      MediaQuery.textScalerOf(context),
+    );
     final totalGridW = srW +
         metrics.lot1.totalW +
         metrics.lot2.totalW +
@@ -593,31 +615,38 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
       ),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.primary,
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              cat.name,
-              style: TextStyle(
-                color: theme.colorScheme.onPrimary,
-                fontWeight: FontWeight.bold,
-                fontSize: settings.fontSize,
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primary,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                cat.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: theme.colorScheme.onPrimary,
+                  fontWeight: FontWeight.bold,
+                  fontSize: settings.fontSize,
+                ),
               ),
             ),
           ),
           const SizedBox(width: 8),
-          Text(
-            '${AppFormatters.formatCts(cat.totalCts, settings)} Cts',
-            style: TextStyle(
-              fontSize: settings.fontSize - 2,
-              fontWeight: FontWeight.w600,
-              color: theme.colorScheme.primary,
+          Expanded(
+            child: Text(
+              '${AppFormatters.formatCts(cat.totalCts, settings)} Cts',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: settings.fontSize - 2,
+                fontWeight: FontWeight.w600,
+                color: theme.colorScheme.primary,
+              ),
             ),
           ),
-          const Spacer(),
           IconButton(
             icon: const Icon(Icons.edit_outlined, size: 18),
             tooltip: 'Rename Table',
@@ -894,7 +923,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
                               state.grandTotalAmt, settings),
                           style: TextStyle(
                               fontSize: fs - 2, fontWeight: FontWeight.bold))),
-                      DataCell(Text('100.00%',
+                      DataCell(Text(grandCts == 0.0 ? '0.00%' : '100.00%',
                           style: TextStyle(
                               fontSize: fs - 2, fontWeight: FontWeight.bold))),
                     ],
@@ -1152,7 +1181,8 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     final gap = 6.0 * _zoomScale;
 
     Widget directCell(int lotIdx, SubLotData lot, _LotColumnMetrics m) {
-      final hasVal = lot.cts != 0.0 || lot.rs != 0.0;
+      final hasVal =
+          lot.cts.abs() > 1e-9 || lot.rs.abs() > 1e-9 || lot.amt.abs() > 1e-9;
       return InkWell(
         onTap: () => _editDirectLot(cat, row, lotIdx),
         child: Container(

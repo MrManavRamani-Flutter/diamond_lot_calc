@@ -14,11 +14,11 @@ class PdfPreviewScreen extends StatefulWidget {
 class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
   bool _sharing = false;
 
-  Future<void> _share() async {
+  Future<void> _share(BuildContext anchorCtx) async {
     if (_sharing) return;
     setState(() => _sharing = true);
     try {
-      final path = await ExcelService.sharePdf(context, widget.appState);
+      final path = await ExcelService.sharePdf(anchorCtx, widget.appState);
       if (path != null && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('PDF saved:\n$path')),
@@ -56,10 +56,12 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
               ),
             )
           else
-            TextButton.icon(
-              icon: const Icon(Icons.ios_share, size: 18),
-              label: const Text('Share / Save'),
-              onPressed: _share,
+            Builder(
+              builder: (btnCtx) => TextButton.icon(
+                icon: const Icon(Icons.ios_share, size: 18),
+                label: const Text('Share / Save'),
+                onPressed: () => _share(btnCtx),
+              ),
             ),
         ],
       ),

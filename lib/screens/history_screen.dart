@@ -73,7 +73,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             h.timestamp.day == now.day;
         if (!sameDay) return false;
       } else if (_dateFilter == '7Days') {
-        if (now.difference(h.timestamp).inDays > 7) return false;
+        if (now.difference(h.timestamp) > const Duration(days: 7)) return false;
       }
       if (_searchQuery.isNotEmpty) {
         final q = _searchQuery.toLowerCase();
@@ -252,12 +252,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           ],
                         ),
                         trailing: Column(
+                          mainAxisSize: MainAxisSize.min,
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 3),
+                                  horizontal: 8, vertical: 2),
                               decoration: BoxDecoration(
                                 color: badgeColor.withValues(alpha: 0.12),
                                 borderRadius: BorderRadius.circular(12),
@@ -265,7 +266,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                               child: Text(
                                 h.isUndone ? 'UNDONE' : _badgeLabel(h.action),
                                 style: TextStyle(
-                                  fontSize: fs - 3,
+                                  fontSize: (fs - 3).clamp(10.0, 14.0),
                                   fontWeight: FontWeight.bold,
                                   color: h.isUndone
                                       ? theme.hintColor
@@ -274,24 +275,24 @@ class _HistoryScreenState extends State<HistoryScreen> {
                               ),
                             ),
                             if (h.canUndo) ...[
-                              const SizedBox(height: 4),
+                              const SizedBox(height: 2),
                               InkWell(
                                 onTap: () => _confirmUndo(h),
                                 borderRadius: BorderRadius.circular(6),
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 4, vertical: 2),
+                                      horizontal: 4, vertical: 1),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Icon(Icons.undo,
-                                          size: 14,
+                                          size: 13,
                                           color: theme.colorScheme.primary),
                                       const SizedBox(width: 2),
                                       Text(
                                         'Undo',
                                         style: TextStyle(
-                                          fontSize: fs - 3,
+                                          fontSize: (fs - 3).clamp(10.0, 14.0),
                                           fontWeight: FontWeight.bold,
                                           color: theme.colorScheme.primary,
                                         ),

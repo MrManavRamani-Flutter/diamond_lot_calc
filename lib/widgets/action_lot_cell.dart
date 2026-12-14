@@ -39,7 +39,8 @@ class ActionLotCell extends StatelessWidget {
         ? Colors.red.withValues(alpha: 0.05)
         : Colors.green.withValues(alpha: 0.05);
     final fs = settings.fontSize * zoomScale;
-    final hasValue = lot.cts != 0.0 || lot.amt != 0.0;
+    final hasValue =
+        lot.cts.abs() > 1e-9 || lot.rs.abs() > 1e-9 || lot.amt.abs() > 1e-9;
 
     return Container(
       width: width,
@@ -66,48 +67,60 @@ class ActionLotCell extends StatelessWidget {
                   children: [
                     SizedBox(
                       width: ctsW,
-                      child: Text(
-                        hasValue
-                            ? AppFormatters.formatCts(lot.cts, settings)
-                            : '-',
-                        textAlign: TextAlign.right,
-                        softWrap: false,
-                        style: TextStyle(
-                          fontSize: fs - (1 * zoomScale),
-                          fontWeight: FontWeight.w600,
-                          color: hasValue ? accentColor : theme.hintColor,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          hasValue
+                              ? AppFormatters.formatCts(lot.cts, settings)
+                              : '-',
+                          textAlign: TextAlign.right,
+                          softWrap: false,
+                          style: TextStyle(
+                            fontSize: fs - (1 * zoomScale),
+                            fontWeight: FontWeight.w600,
+                            color: hasValue ? accentColor : theme.hintColor,
+                          ),
                         ),
                       ),
                     ),
                     SizedBox(width: 6 * zoomScale),
                     SizedBox(
                       width: rsW,
-                      child: Text(
-                        hasValue
-                            ? AppFormatters.formatRate(
-                                lot.effectiveRs, settings)
-                            : '-',
-                        textAlign: TextAlign.right,
-                        softWrap: false,
-                        style: TextStyle(
-                          fontSize: fs - (2 * zoomScale),
-                          color: theme.textTheme.bodySmall?.color,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          hasValue
+                              ? AppFormatters.formatRate(
+                                  lot.effectiveRs, settings)
+                              : '-',
+                          textAlign: TextAlign.right,
+                          softWrap: false,
+                          style: TextStyle(
+                            fontSize: fs - (2 * zoomScale),
+                            color: theme.textTheme.bodySmall?.color,
+                          ),
                         ),
                       ),
                     ),
                     SizedBox(width: 6 * zoomScale),
                     SizedBox(
                       width: amtW,
-                      child: Text(
-                        hasValue
-                            ? AppFormatters.formatAmt(lot.amt, settings)
-                            : '-',
-                        textAlign: TextAlign.right,
-                        softWrap: false,
-                        style: TextStyle(
-                          fontSize: fs - (1 * zoomScale),
-                          fontWeight: FontWeight.w700,
-                          color: hasValue ? accentColor : theme.hintColor,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          hasValue
+                              ? AppFormatters.formatAmt(lot.amt, settings)
+                              : '-',
+                          textAlign: TextAlign.right,
+                          softWrap: false,
+                          style: TextStyle(
+                            fontSize: fs - (1 * zoomScale),
+                            fontWeight: FontWeight.w700,
+                            color: hasValue ? accentColor : theme.hintColor,
+                          ),
                         ),
                       ),
                     ),

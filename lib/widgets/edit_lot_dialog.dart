@@ -35,7 +35,7 @@ class _EditLotDialogState extends State<EditLotDialog> {
   String? _rsError;
 
   String _cleanNumText(double val, {int maxDecimals = 2}) {
-    if (val == 0.0) return '';
+    if (!val.isFinite || val.abs() > 1e15 || val == 0.0) return '';
     if ((val - val.roundToDouble()).abs() < 1e-6) {
       return val.round().toString();
     }
@@ -86,11 +86,18 @@ class _EditLotDialogState extends State<EditLotDialog> {
 
     String? cErr;
     String? rErr;
-    if (cts == null || (!widget.allowNegativeCts && cts < 0)) {
+    if (cts == null || !cts.isFinite || cts.abs() > 1e9) {
       cErr = 'Enter valid Cts';
+    } else if (!widget.allowNegativeCts && cts < 0) {
+      cErr = 'Enter valid Cts (>= 0)';
+    } else if (widget.allowNegativeCts && cts > 0) {
+      cErr = 'Lot 4 (- Remove) must be 0 or negative';
     }
-    if (rs == null || rs < 0) {
+    if (rs == null || !rs.isFinite || rs < 0 || rs > 1e9) {
       rErr = 'Enter valid Rate (>= 0)';
+    }
+    if (cErr == null && rErr == null && cts == 0.0 && rs != 0.0) {
+      cErr = 'Enter Cts or clear Rate';
     }
     if (cErr != null || rErr != null) {
       setState(() {
@@ -132,9 +139,6 @@ class _EditLotDialogState extends State<EditLotDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final previewAmt = _previewCts * _previewRs;
-    final regex = widget.allowNegativeCts
-        ? RegExp(r'^-?\d*\.?\d*')
-        : RegExp(r'^\d*\.?\d*');
 
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
@@ -196,9 +200,15 @@ class _EditLotDialogState extends State<EditLotDialog> {
                   signed: widget.allowNegativeCts,
                 ),
                 textInputAction: TextInputAction.next,
-                onTapOutside: (_) =>
-                    FocusManager.instance.primaryFocus?.unfocus(),
-                inputFormatters: [FilteringTextInputFormatter.allow(regex)],
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(
+                    RegExp(
+                      widget.allowNegativeCts
+                          ? '^-?\\d*\\.?\\d{0,${widget.settings.ctsDecimals}}'
+                          : '^\\d*\\.?\\d{0,${widget.settings.ctsDecimals}}',
+                    ),
+                  ),
+                ],
                 decoration: InputDecoration(
                   labelText: 'Carats (Cts)',
                   errorText: _ctsError,
@@ -211,10 +221,14 @@ class _EditLotDialogState extends State<EditLotDialog> {
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
                 textInputAction: TextInputAction.done,
-                onTapOutside: (_) =>
-                    FocusManager.instance.primaryFocus?.unfocus(),
                 inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
+                  FilteringTextInputFormatter.allow(
+                    RegExp(
+                      widget.settings.rateDecimals == 0
+                          ? r'^\d*'
+                          : '^\\d*\\.?\\d{0,${widget.settings.rateDecimals}}',
+                    ),
+                  ),
                 ],
                 decoration: InputDecoration(
                   labelText: 'Rate (${widget.settings.currencySymbol} / Ct)',

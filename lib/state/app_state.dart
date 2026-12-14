@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/lot_models.dart';
@@ -96,9 +95,6 @@ class AppState extends ChangeNotifier {
 
     _isLoaded = true;
     notifyListeners();
-
-    // Silently refresh live USD/INR rate in background (non-blocking)
-    refreshLiveUsdRate(silent: true);
   }
 
   Future<void> _saveAll() async {
@@ -113,6 +109,15 @@ class AppState extends ChangeNotifier {
 
   void _addHistory(HistoryEntry entry) {
     activeSheet.history.insert(0, entry);
+    activeSheet.updatedAt = DateTime.now();
+  }
+
+  /// Marks the active sheet as opened right now (for Recent sorting).
+  Future<void> touchActiveSheetOpened() async {
+    if (_sheets.isEmpty) return;
+    activeSheet.lastOpenedAt = DateTime.now();
+    notifyListeners();
+    await _saveAll();
   }
 
   // --- Multi-Sheet Management ---
@@ -120,11 +125,15 @@ class AppState extends ChangeNotifier {
   Future<void> createSheet(String name) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return;
+    final now = DateTime.now();
     _sheets.add(
       SavedLotSheet(
-        id: 'sheet_${DateTime.now().microsecondsSinceEpoch}',
+        id: 'sheet_${now.microsecondsSinceEpoch}',
         name: trimmed,
         categories: _buildBlankCategories(),
+        createdAt: now,
+        updatedAt: now,
+        lastOpenedAt: now,
       ),
     );
     _activeSheetIndex = _sheets.length - 1;
@@ -135,14 +144,18 @@ class AppState extends ChangeNotifier {
   Future<void> duplicateSheet(String sheetId) async {
     final src = _sheets.where((s) => s.id == sheetId).firstOrNull;
     if (src == null) return;
+    final now = DateTime.now();
     final clonedCats = src.categories
         .map((c) => SizeCategory.fromJson(c.toJson()))
         .toList();
     _sheets.add(
       SavedLotSheet(
-        id: 'sheet_${DateTime.now().microsecondsSinceEpoch}',
+        id: 'sheet_${now.microsecondsSinceEpoch}',
         name: '${src.name} (Copy)',
         categories: clonedCats,
+        createdAt: now,
+        updatedAt: now,
+        lastOpenedAt: now,
       ),
     );
     _activeSheetIndex = _sheets.length - 1;
@@ -153,6 +166,7 @@ class AppState extends ChangeNotifier {
   Future<void> switchSheet(int index) async {
     if (index < 0 || index >= _sheets.length) return;
     _activeSheetIndex = index;
+    _sheets[index].lastOpenedAt = DateTime.now();
     notifyListeners();
     await _saveAll();
   }
@@ -163,6 +177,7 @@ class AppState extends ChangeNotifier {
     for (final s in _sheets) {
       if (s.id == sheetId) {
         s.name = trimmed;
+        s.updatedAt = DateTime.now();
         break;
       }
     }
@@ -171,11 +186,25 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> deleteSheet(String sheetId) async {
-    if (_sheets.length <= 1) return;
     final idx = _sheets.indexWhere((s) => s.id == sheetId);
     if (idx == -1) return;
     _sheets.removeAt(idx);
-    if (_activeSheetIndex >= _sheets.length) {
+    if (_sheets.isEmpty) {
+      final now = DateTime.now();
+      _sheets.add(
+        SavedLotSheet(
+          id: 'sheet_${now.microsecondsSinceEpoch}',
+          name: 'Main Sheet',
+          categories: _buildBlankCategories(),
+          createdAt: now,
+          updatedAt: now,
+          lastOpenedAt: now,
+        ),
+      );
+      _activeSheetIndex = 0;
+    } else if (idx < _activeSheetIndex) {
+      _activeSheetIndex -= 1;
+    } else if (_activeSheetIndex >= _sheets.length) {
       _activeSheetIndex = _sheets.length - 1;
     }
     notifyListeners();
@@ -198,7 +227,7 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
-  /// Lot 1 & Lot 2: Direct Entry or Update
+  /// Lot 1 & Lot 2 (or direct edit on Lot 3/4): Direct Entry or Update
   Future<void> updateDirectLot({
     required String categoryId,
     required String rowId,
@@ -206,6 +235,7 @@ class AppState extends ChangeNotifier {
     required double cts,
     required double rs,
   }) async {
+    if (!cts.isFinite || !rs.isFinite) return;
     final cat = _findCategory(categoryId);
     if (cat == null) return;
     final row = _findRow(cat, rowId);
@@ -220,6 +250,18 @@ class AppState extends ChangeNotifier {
     lot.cts = cts;
     lot.rs = rs;
     lot.amt = cts * rs;
+    if (!lot.amt.isFinite) lot.amt = 0.0;
+
+    // A direct overwrite supersedes earlier incremental +/- deltas for this cell
+    // so out-of-order Undo cannot subtract stale deltas from the new value.
+    for (final h in activeSheet.history) {
+      if (!h.isUndone &&
+          h.rowId == row.id &&
+          h.lotIndex == lotIndex &&
+          (h.action == HistoryAction.add || h.action == HistoryAction.remove)) {
+        h.isUndone = true;
+      }
+    }
 
     _addHistory(
       HistoryEntry(
@@ -255,7 +297,7 @@ class AppState extends ChangeNotifier {
     required double cts,
     required double rs,
   }) async {
-    if (cts == 0.0 && rs == 0.0) return;
+    if (cts <= 0.0 || !cts.isFinite || !rs.isFinite) return;
     final cat = _findCategory(categoryId);
     if (cat == null) return;
     final row = _findRow(cat, rowId);
@@ -265,6 +307,7 @@ class AppState extends ChangeNotifier {
     final oldRs = row.lot3.rs;
     final oldAmt = row.lot3.amt;
     final addedAmt = cts * rs;
+    if (!addedAmt.isFinite) return;
     row.lot3.cts += cts;
     row.lot3.amt += addedAmt;
     row.lot3.rs = row.lot3.effectiveRs;
@@ -302,7 +345,7 @@ class AppState extends ChangeNotifier {
     required double cts,
     required double rs,
   }) async {
-    if (cts == 0.0 && rs == 0.0) return;
+    if (cts <= 0.0 || !cts.isFinite || !rs.isFinite) return;
     final cat = _findCategory(categoryId);
     if (cat == null) return;
     final row = _findRow(cat, rowId);
@@ -535,98 +578,6 @@ class AppState extends ChangeNotifier {
     await _saveAll();
   }
 
-  /// Updates USD rate manually and logs it in History without altering existing sheet entries.
-  Future<void> setManualUsdRate(double newRate) async {
-    if (newRate <= 0) return;
-    final oldRate = _settings.usdRate;
-    _settings.usdRate = newRate;
-    _settings.usdRateUpdatedAt = DateTime.now();
-    _addHistory(
-      HistoryEntry(
-        id: _uid(),
-        timestamp: DateTime.now(),
-        categoryName: 'Settings',
-        lotLabel: 'USD Rate (Manual)',
-        action: HistoryAction.rateChange,
-        rs: newRate,
-        note:
-            '1 USD: ₹${oldRate.toStringAsFixed(2)} → ₹${newRate.toStringAsFixed(2)}',
-      ),
-    );
-    notifyListeners();
-    await _saveAll();
-  }
-
-  /// Fetches the live USD -> INR rate from open exchange APIs with fallback.
-  /// Never modifies existing saved sheet calculations.
-  Future<double?> refreshLiveUsdRate({bool silent = false}) async {
-    final endpoints = [
-      'https://open.er-api.com/v6/latest/USD',
-      'https://api.frankfurter.app/latest?from=USD&to=INR',
-    ];
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
-    try {
-      for (final url in endpoints) {
-        try {
-          final req = await client.getUrl(Uri.parse(url));
-          final res = await req.close().timeout(const Duration(seconds: 5));
-          if (res.statusCode == 200) {
-            final body = await res.transform(utf8.decoder).join();
-            final json = jsonDecode(body) as Map<String, dynamic>;
-            final rates = json['rates'] as Map<String, dynamic>?;
-            final inr = (rates?['INR'] as num?)?.toDouble();
-            if (inr != null && inr > 1.0) {
-              final oldRate = _settings.usdRate;
-              _settings.usdRate = inr;
-              _settings.usdRateUpdatedAt = DateTime.now();
-              if ((inr - oldRate).abs() >= 0.01) {
-                _addHistory(
-                  HistoryEntry(
-                    id: _uid(),
-                    timestamp: DateTime.now(),
-                    categoryName: 'Settings',
-                    lotLabel: 'USD Rate (Live)',
-                    action: HistoryAction.rateChange,
-                    rs: inr,
-                    note:
-                        '1 USD: ₹${oldRate.toStringAsFixed(2)} → ₹${inr.toStringAsFixed(2)}',
-                  ),
-                );
-              }
-              notifyListeners();
-              await _saveAll();
-              return inr;
-            }
-          }
-        } catch (_) {
-          // Try next fallback endpoint
-        }
-      }
-    } finally {
-      client.close(force: true);
-    }
-    if (!silent) notifyListeners();
-    return null;
-  }
-
-  /// Multiplies/divides all sheet rates & amounts when converting between INR and USD.
-  Future<void> convertAllRates(double factor) async {
-    if (factor <= 0 || factor == 1.0) return;
-    for (final sheet in _sheets) {
-      for (final cat in sheet.categories) {
-        for (final row in cat.rows) {
-          for (int li = 1; li <= 4; li++) {
-            final lot = row.getLot(li);
-            lot.rs = lot.rs * factor;
-            lot.amt = lot.amt * factor;
-          }
-        }
-      }
-    }
-    notifyListeners();
-    await _saveAll();
-  }
-
   Future<void> clearHistory() async {
     activeSheet.history.clear();
     notifyListeners();
@@ -726,6 +677,8 @@ class AppState extends ChangeNotifier {
         entry.action == HistoryAction.remove) {
       lot.cts -= entry.cts;
       lot.amt -= entry.amt;
+      if (lot.cts.abs() < 1e-9) lot.cts = 0.0;
+      if (lot.amt.abs() < 1e-9) lot.amt = 0.0;
       lot.rs = lot.effectiveRs;
     } else if (entry.oldCts != null &&
         entry.oldRs != null &&
@@ -733,6 +686,16 @@ class AppState extends ChangeNotifier {
       lot.cts = entry.oldCts!;
       lot.rs = entry.oldRs!;
       lot.amt = entry.oldAmt!;
+      // Mark any newer incremental deltas for this cell as undone so they
+      // cannot subtract stale deltas after reverting to an older snapshot.
+      for (final h in activeSheet.history) {
+        if (h.id != entry.id &&
+            !h.isUndone &&
+            h.rowId == entry.rowId &&
+            h.lotIndex == entry.lotIndex) {
+          h.isUndone = true;
+        }
+      }
     } else {
       return false;
     }

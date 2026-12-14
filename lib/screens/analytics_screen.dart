@@ -177,6 +177,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     final fs = settings.fontSize;
     final theme = Theme.of(context);
 
+    if (_selectedCategoryId != null &&
+        !state.categories.any((c) => c.id == _selectedCategoryId)) {
+      _selectedCategoryId = null;
+    }
+
     final buckets = _buildBuckets(state);
     final latest = buckets.isNotEmpty ? buckets.last : null;
     final grandCts = state.grandTotalCts;
@@ -251,31 +256,40 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'Progress Chart (${_showAmount ? 'Amount' : 'Carats'})',
-                      style: TextStyle(
-                          fontSize: fs, fontWeight: FontWeight.bold),
+                    Expanded(
+                      child: Text(
+                        'Progress Chart (${_showAmount ? 'Amount' : 'Carats'})',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: fs, fontWeight: FontWeight.bold),
+                      ),
                     ),
-                    if (latest != null)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: _trendColor(latest.trend)
-                              .withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          '${_trendLabel(latest.trend)} (${latest.changePct >= 0 ? '+' : ''}${latest.changePct.toStringAsFixed(1)}%)',
-                          style: TextStyle(
-                            fontSize: fs - 2,
-                            fontWeight: FontWeight.bold,
-                            color: _trendColor(latest.trend),
+                    if (latest != null) ...[
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: _trendColor(latest.trend)
+                                .withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            '${_trendLabel(latest.trend)} (${latest.changePct >= 0 ? '+' : ''}${latest.changePct.toStringAsFixed(1)}%)',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: (fs - 2).clamp(10.0, 15.0),
+                              fontWeight: FontWeight.bold,
+                              color: _trendColor(latest.trend),
+                            ),
                           ),
                         ),
                       ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -336,12 +350,18 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             child: ListTile(
               leading: CircleAvatar(
                 backgroundColor: tColor.withValues(alpha: 0.14),
-                child: Text(
-                  cat.name,
-                  style: TextStyle(
-                    fontSize: fs - 2,
-                    fontWeight: FontWeight.bold,
-                    color: tColor,
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      cat.name,
+                      style: TextStyle(
+                        fontSize: fs - 2,
+                        fontWeight: FontWeight.bold,
+                        color: tColor,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -354,13 +374,14 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                 style: TextStyle(fontSize: fs - 2),
               ),
               trailing: Column(
+                mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
                     AppFormatters.formatAmt(cat.totalAmt, settings),
                     style: TextStyle(
-                      fontSize: fs,
+                      fontSize: (fs - 1).clamp(11.0, 18.0),
                       fontWeight: FontWeight.bold,
                       color: tColor,
                     ),
@@ -368,7 +389,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                   Text(
                     _trendLabel(catTrend),
                     style: TextStyle(
-                      fontSize: fs - 3,
+                      fontSize: (fs - 3).clamp(10.0, 14.0),
                       fontWeight: FontWeight.w600,
                       color: tColor,
                     ),
@@ -424,11 +445,12 @@ class _ProgressBarChartPainter extends CustomPainter {
     final chartH = size.height - topPad - bottomPad;
     final baseLineY = topPad + chartH;
 
-    double maxAbs = 1.0;
+    double maxAbs = 0.0;
     for (final b in buckets) {
       final v = (showAmount ? b.netAmt : b.netCts).abs();
       if (v > maxAbs) maxAbs = v;
     }
+    if (maxAbs < 1e-6) maxAbs = 1.0;
 
     // Horizontal grid lines
     final gridPaint = Paint()
@@ -445,13 +467,15 @@ class _ProgressBarChartPainter extends CustomPainter {
     for (int i = 0; i < buckets.length; i++) {
       final b = buckets[i];
       final val = showAmount ? b.netAmt : b.netCts;
+      final isNeg = val < 0;
       final ratio = (val.abs() / maxAbs).clamp(0.0, 1.0);
       final barH = math.max(4.0, ratio * chartH);
       final left = (i * slotW) + (slotW - barW) / 2;
       final top = baseLineY - barH;
+      final barColor = isNeg ? Colors.red.shade600 : colorForTrend(b.trend);
 
       final barPaint = Paint()
-        ..color = colorForTrend(b.trend)
+        ..color = barColor
         ..style = PaintingStyle.fill;
 
       canvas.drawRRect(
@@ -463,7 +487,7 @@ class _ProgressBarChartPainter extends CustomPainter {
         barPaint,
       );
 
-      // Value label above bar
+      // Value label above bar (single line, no wrapping)
       final valText = val == 0
           ? '0'
           : (showAmount
@@ -475,9 +499,11 @@ class _ProgressBarChartPainter extends CustomPainter {
           style: TextStyle(
             fontSize: 9.5,
             fontWeight: FontWeight.bold,
-            color: colorForTrend(b.trend),
+            color: barColor,
           ),
         ),
+        maxLines: 1,
+        ellipsis: '…',
         textDirection: TextDirection.ltr,
       )..layout(maxWidth: slotW);
       valPainter.paint(
@@ -488,12 +514,14 @@ class _ProgressBarChartPainter extends CustomPainter {
         ),
       );
 
-      // Period label below bar
+      // Period label below bar (single line, no wrapping)
       final lblPainter = TextPainter(
         text: TextSpan(
           text: b.label,
           style: TextStyle(fontSize: 10, color: textColor),
         ),
+        maxLines: 1,
+        ellipsis: '…',
         textDirection: TextDirection.ltr,
       )..layout(maxWidth: slotW);
       lblPainter.paint(

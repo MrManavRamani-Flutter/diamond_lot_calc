@@ -41,6 +41,7 @@ class _LotActionDialogState extends State<LotActionDialog> {
   double _availableRowCts = 0.0;
   String? _ctsError;
   String? _rsError;
+  bool _isSubmitting = false;
 
   @override
   void initState() {
@@ -77,11 +78,14 @@ class _LotActionDialogState extends State<LotActionDialog> {
 
     String? cErr;
     String? rErr;
-    if (cts == null || cts <= 0) {
+    if (cts == null || !cts.isFinite || cts <= 0 || cts > 1e9) {
       cErr = 'Enter valid Cts (> 0)';
     }
-    if (rs == null || rs < 0) {
+    if (rs == null || !rs.isFinite || rs < 0 || rs > 1e9) {
       rErr = 'Enter valid Rate (>= 0)';
+    }
+    if (cErr == null && rErr == null && !(cts! * rs!).isFinite) {
+      cErr = 'Amount too large';
     }
     if (cErr != null || rErr != null) {
       setState(() {
@@ -94,83 +98,88 @@ class _LotActionDialogState extends State<LotActionDialog> {
   }
 
   Future<void> _submit({required bool closeAfter}) async {
-    if (!_validate()) return;
-    final cts = double.parse(_ctsCtrl.text.trim());
-    final rs = _rsCtrl.text.trim().isEmpty
-        ? 0.0
-        : double.parse(_rsCtrl.text.trim());
-    final exceedsAvailable = widget.isRemove && cts > _availableRowCts;
+    if (_isSubmitting || !_validate()) return;
+    setState(() => _isSubmitting = true);
+    try {
+      final cts = double.parse(_ctsCtrl.text.trim());
+      final rs = _rsCtrl.text.trim().isEmpty
+          ? 0.0
+          : double.parse(_rsCtrl.text.trim());
+      final exceedsAvailable = widget.isRemove && cts > _availableRowCts;
 
-    if (widget.isRemove) {
-      final confirm = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Confirm Remove'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Remove ${AppFormatters.formatCts(cts, widget.settings)} Cts @ ${AppFormatters.formatRate(rs, widget.settings)} (${AppFormatters.formatAmt(cts * rs, widget.settings)}) from ${widget.categoryName} • Row #${widget.rowSrNo}?',
-              ),
-              if (exceedsAvailable) ...[
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.red.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: Colors.red.shade400),
-                  ),
-                  child: Text(
-                    'Warning: Removing more than available row total (${AppFormatters.formatCts(_availableRowCts, widget.settings)} Cts). Row total will become negative.',
-                    style: TextStyle(
-                      color: Colors.red.shade800,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+      if (widget.isRemove) {
+        final confirm = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Confirm Remove'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Remove ${AppFormatters.formatCts(cts, widget.settings)} Cts @ ${AppFormatters.formatRate(rs, widget.settings)} (${AppFormatters.formatAmt(cts * rs, widget.settings)}) from ${widget.categoryName} • Row #${widget.rowSrNo}?',
+                ),
+                if (exceedsAvailable) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.red.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: Colors.red.shade400),
+                    ),
+                    child: Text(
+                      'Warning: Removing more than available row total (${AppFormatters.formatCts(_availableRowCts, widget.settings)} Cts). Row total will become negative.',
+                      style: TextStyle(
+                        color: Colors.red.shade800,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                ),
+                ],
               ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                style:
+                    FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Confirm Remove'),
+              ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              style:
-                  FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Confirm Remove'),
-            ),
-          ],
-        ),
-      );
-      if (confirm != true || !mounted) return;
-    }
+        );
+        if (confirm != true || !mounted) return;
+      }
 
-    await widget.onApply(cts, rs);
+      await widget.onApply(cts, rs);
 
-    if (!mounted) return;
-    if (closeAfter) {
-      Navigator.of(context).pop();
-    } else {
-      setState(() {
-        if (widget.isRemove) {
-          _currentCts -= cts;
-          _currentAmt -= (cts * rs);
-          _availableRowCts -= cts;
-        } else {
-          _currentCts += cts;
-          _currentAmt += (cts * rs);
-          _availableRowCts += cts;
-        }
+      if (!mounted) return;
+      if (closeAfter) {
+        Navigator.of(context).pop();
+      } else {
+        setState(() {
+          if (widget.isRemove) {
+            _currentCts -= cts;
+            _currentAmt -= (cts * rs);
+            _availableRowCts -= cts;
+          } else {
+            _currentCts += cts;
+            _currentAmt += (cts * rs);
+            _availableRowCts += cts;
+          }
+        });
         _ctsCtrl.clear();
         _rsCtrl.clear();
-      });
-      _ctsFocus.requestFocus();
+        _ctsFocus.requestFocus();
+      }
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
     }
   }
 
@@ -277,7 +286,9 @@ class _LotActionDialogState extends State<LotActionDialog> {
                     const TextInputType.numberWithOptions(decimal: true),
                 textInputAction: TextInputAction.next,
                 inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
+                  FilteringTextInputFormatter.allow(
+                    RegExp('^\\d*\\.?\\d{0,${widget.settings.ctsDecimals}}'),
+                  ),
                 ],
                 decoration: InputDecoration(
                   labelText: widget.isRemove
@@ -305,7 +316,13 @@ class _LotActionDialogState extends State<LotActionDialog> {
                     const TextInputType.numberWithOptions(decimal: true),
                 textInputAction: TextInputAction.done,
                 inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
+                  FilteringTextInputFormatter.allow(
+                    RegExp(
+                      widget.settings.rateDecimals == 0
+                          ? r'^\d*'
+                          : '^\\d*\\.?\\d{0,${widget.settings.rateDecimals}}',
+                    ),
+                  ),
                 ],
                 decoration: InputDecoration(
                   labelText: 'Rate (${widget.settings.currencySymbol} / Ct)',
@@ -347,7 +364,8 @@ class _LotActionDialogState extends State<LotActionDialog> {
                 children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: () => _submit(closeAfter: false),
+                      onPressed:
+                          _isSubmitting ? null : () => _submit(closeAfter: false),
                       child:
                           Text(widget.isRemove ? 'Remove & Next' : 'Add & Next'),
                     ),
@@ -356,7 +374,8 @@ class _LotActionDialogState extends State<LotActionDialog> {
                   Expanded(
                     child: FilledButton.icon(
                       style: FilledButton.styleFrom(backgroundColor: accent),
-                      onPressed: () => _submit(closeAfter: true),
+                      onPressed:
+                          _isSubmitting ? null : () => _submit(closeAfter: true),
                       icon: const Icon(Icons.check, size: 18),
                       label: Text(widget.isRemove ? 'Remove' : 'Add'),
                     ),

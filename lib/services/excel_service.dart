@@ -77,12 +77,19 @@ class ExcelService {
           .cell(xl.CellIndex.indexByColumnRow(columnIndex: col, rowIndex: row))
           .value;
       if (val == null) return null;
-      if (val is xl.DoubleCellValue) return val.value;
-      if (val is xl.IntCellValue) return val.value.toDouble();
-      if (val is xl.TextCellValue) {
-        return double.tryParse((val.value.text ?? '').replaceAll(',', '').trim());
+      double? parsed;
+      if (val is xl.DoubleCellValue) {
+        parsed = val.value;
+      } else if (val is xl.IntCellValue) {
+        parsed = val.value.toDouble();
+      } else if (val is xl.TextCellValue) {
+        parsed =
+            double.tryParse((val.value.text ?? '').replaceAll(',', '').trim());
+      } else if (val is xl.FormulaCellValue) {
+        parsed = double.tryParse(val.formula.replaceAll(',', '').trim());
       }
-      return null;
+      if (parsed == null || !parsed.isFinite) return null;
+      return parsed;
     }
 
     String? readText(int col, int row) {
@@ -112,13 +119,25 @@ class ExcelService {
         final srText = (readText(baseCol, r) ?? '').toUpperCase();
         if (srText == 'TOT' || srText == 'TOTAL' || srText == 'AVG') break;
         final srNum = readNum(baseCol, r)?.toInt();
-        // In S Thesiya 13 (1).xlsx, Row 48 (Totals) has blank Sr column
-        if (srNum == null) break;
+        if (srNum == null) {
+          // Stop if this is a totals/blank summary separator row when we already have rows
+          // and the row has no Sr number; skip only if it's an empty spacer before data.
+          final hasLotData = [1, 4, 7, 10]
+              .any((off) => (readNum(baseCol + off, r) ?? 0.0) != 0.0);
+          if (!hasLotData) continue;
+          break;
+        }
 
         SubLotData readLot(int cOffset) {
           final cts = readNum(baseCol + cOffset, r) ?? 0.0;
           final rs = readNum(baseCol + cOffset + 1, r) ?? 0.0;
-          return SubLotData(cts: cts, rs: rs, amt: cts * rs);
+          final rawAmt = readNum(baseCol + cOffset + 2, r);
+          final amt = (cts == 0.0 && rawAmt != null) ? rawAmt : (cts * rs);
+          return SubLotData(
+            cts: cts,
+            rs: rs,
+            amt: amt.isFinite ? amt : 0.0,
+          );
         }
 
         final l1 = readLot(1);
@@ -139,7 +158,7 @@ class ExcelService {
 
       if (rows.isEmpty) continue;
 
-      // Trim trailing blank rows while keeping at least 5 rows
+      // Trim trailing blank rows while keeping up to 5 rows safely even if rows.length < 5
       final lastNonEmpty = rows.lastIndexWhere(
         (r) =>
             r.lot1.cts != 0 ||
@@ -147,7 +166,8 @@ class ExcelService {
             r.lot3.cts != 0 ||
             r.lot4.cts != 0,
       );
-      final keepCount = (lastNonEmpty + 4).clamp(5, rows.length);
+      final minKeep = rows.length < 5 ? rows.length : 5;
+      final keepCount = (lastNonEmpty + 4).clamp(minKeep, rows.length);
       final trimmed = rows.take(keepCount).toList();
 
       result.add(
@@ -192,18 +212,24 @@ class ExcelService {
       bold: true,
       backgroundColorHex: xl.ExcelColor.fromHexString('#F1F8E9'),
     );
-    final ctsStyle = xl.CellStyle(numberFormat: xl.NumFormat.standard_2);
-    final amtStyle = xl.CellStyle(numberFormat: xl.NumFormat.standard_3);
+    final ctsFmt = settings.ctsDecimals == 3
+        ? xl.NumFormat.custom(formatCode: '0.000')
+        : xl.NumFormat.standard_2;
+    final amtFmt = settings.rateDecimals == 2
+        ? xl.NumFormat.standard_4
+        : xl.NumFormat.standard_3;
+    final ctsStyle = xl.CellStyle(numberFormat: ctsFmt);
+    final amtStyle = xl.CellStyle(numberFormat: amtFmt);
     final pctStyle = xl.CellStyle(numberFormat: xl.NumFormat.standard_10);
     final totCtsStyle = xl.CellStyle(
       bold: true,
       backgroundColorHex: xl.ExcelColor.fromHexString('#F1F8E9'),
-      numberFormat: xl.NumFormat.standard_2,
+      numberFormat: ctsFmt,
     );
     final totAmtStyle = xl.CellStyle(
       bold: true,
       backgroundColorHex: xl.ExcelColor.fromHexString('#F1F8E9'),
-      numberFormat: xl.NumFormat.standard_3,
+      numberFormat: amtFmt,
     );
     final totPctStyle = xl.CellStyle(
       bold: true,
@@ -297,7 +323,12 @@ class ExcelService {
           }
           final aCell = sheet.cell(xl.CellIndex.indexByColumnRow(
               columnIndex: cIdx + 2, rowIndex: rowIdx0));
-          aCell.value = xl.FormulaCellValue('IFERROR($cLet$row1*$rLet$row1,0)');
+          if (lData != null && lData.cts == 0.0 && lData.amt != 0.0) {
+            aCell.value = xl.DoubleCellValue(lData.amt);
+          } else {
+            aCell.value =
+                xl.FormulaCellValue('IFERROR($cLet$row1*$rLet$row1,0)');
+          }
           aCell.cellStyle = amtStyle;
         }
 
@@ -420,7 +451,9 @@ class ExcelService {
 
     final gCts = sheet.cell(
         xl.CellIndex.indexByColumnRow(columnIndex: 5, rowIndex: grandRow0));
-    gCts.value = xl.FormulaCellValue('SUM(F$firstSumRow1:F$lastSumRow1)');
+    gCts.value = summaryRefs.isEmpty
+        ? const xl.DoubleCellValue(0)
+        : xl.FormulaCellValue('SUM(F$firstSumRow1:F$lastSumRow1)');
     gCts.cellStyle = totCtsStyle;
 
     final gAvg = sheet.cell(
@@ -430,12 +463,16 @@ class ExcelService {
 
     final gAmt = sheet.cell(
         xl.CellIndex.indexByColumnRow(columnIndex: 7, rowIndex: grandRow0));
-    gAmt.value = xl.FormulaCellValue('SUM(H$firstSumRow1:H$lastSumRow1)');
+    gAmt.value = summaryRefs.isEmpty
+        ? const xl.DoubleCellValue(0)
+        : xl.FormulaCellValue('SUM(H$firstSumRow1:H$lastSumRow1)');
     gAmt.cellStyle = totAmtStyle;
 
     final gPct = sheet.cell(
         xl.CellIndex.indexByColumnRow(columnIndex: 8, rowIndex: grandRow0));
-    gPct.value = xl.FormulaCellValue('SUM(I$firstSumRow1:I$lastSumRow1)');
+    gPct.value = summaryRefs.isEmpty
+        ? const xl.DoubleCellValue(0)
+        : xl.FormulaCellValue('SUM(I$firstSumRow1:I$lastSumRow1)');
     gPct.cellStyle = totPctStyle;
 
     final bytes = excel.encode();
