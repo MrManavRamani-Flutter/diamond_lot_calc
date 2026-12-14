@@ -166,8 +166,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ctrl.dispose();
     final parsed = double.tryParse((rateStr ?? '').trim());
     if (parsed != null && parsed > 0) {
-      s.usdRate = parsed;
-      await widget.appState.updateSettings(s);
+      await widget.appState.setManualUsdRate(parsed);
     }
   }
 

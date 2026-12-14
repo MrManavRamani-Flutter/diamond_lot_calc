@@ -3,6 +3,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'models/lot_models.dart';
+import 'screens/analytics_screen.dart';
 import 'screens/history_screen.dart';
 import 'screens/pdf_preview_screen.dart';
 import 'screens/settings_screen.dart';
@@ -321,6 +322,7 @@ class _HomeShellState extends State<HomeShell> {
     final state = widget.appState;
     final screens = [
       SpreadsheetScreen(appState: state),
+      AnalyticsScreen(appState: state),
       HistoryScreen(appState: state),
       SettingsScreen(
         appState: state,
@@ -334,6 +336,7 @@ class _HomeShellState extends State<HomeShell> {
       state.activeSheet.name == 'Main Sheet'
           ? 'Diamond Lot Calculator'
           : state.activeSheet.name,
+      'Progress & Charts',
       'History Log',
       'Settings',
     ];
@@ -468,6 +471,12 @@ class _HomeShellState extends State<HomeShell> {
                 onTap: () => _selectTab(0),
               ),
               ListTile(
+                leading: const Icon(Icons.bar_chart_rounded),
+                title: const Text('Progress & Charts'),
+                selected: _tabIndex == 1,
+                onTap: () => _selectTab(1),
+              ),
+              ListTile(
                 leading: const Icon(Icons.history),
                 title: const Text('History Log'),
                 trailing: state.history.isEmpty
@@ -479,14 +488,14 @@ class _HomeShellState extends State<HomeShell> {
                           style: const TextStyle(fontSize: 11),
                         ),
                       ),
-                selected: _tabIndex == 1,
-                onTap: () => _selectTab(1),
+                selected: _tabIndex == 2,
+                onTap: () => _selectTab(2),
               ),
               ListTile(
                 leading: const Icon(Icons.settings),
                 title: const Text('Settings'),
-                selected: _tabIndex == 2,
-                onTap: () => _selectTab(2),
+                selected: _tabIndex == 3,
+                onTap: () => _selectTab(3),
               ),
               ListTile(
                 leading: const Icon(Icons.upload_file_outlined),
@@ -622,6 +631,11 @@ class _HomeShellState extends State<HomeShell> {
                     icon: Icon(Icons.table_view_outlined),
                     selectedIcon: Icon(Icons.table_view),
                     label: Text('Sheet'),
+                  ),
+                  const NavigationRailDestination(
+                    icon: Icon(Icons.bar_chart_outlined),
+                    selectedIcon: Icon(Icons.bar_chart_rounded),
+                    label: Text('Progress'),
                   ),
                   NavigationRailDestination(
                     icon: Badge(

@@ -1,0 +1,524 @@
+import 'dart:math' as math;
+import 'package:intl/intl.dart' as intl;
+import 'package:material_ui/material_ui.dart';
+import '../models/lot_models.dart';
+import '../state/app_state.dart';
+import '../utils/formatters.dart';
+
+enum ChartPeriod { daily, weekly, monthly, yearly }
+
+enum TrendState { increased, decreased, same }
+
+class _PeriodBucket {
+  final String label;
+  final double netCts;
+  final double netAmt;
+  TrendState trend = TrendState.same;
+  double changePct = 0.0;
+
+  _PeriodBucket({
+    required this.label,
+    required this.netCts,
+    required this.netAmt,
+  });
+}
+
+class AnalyticsScreen extends StatefulWidget {
+  final AppState appState;
+  const AnalyticsScreen({super.key, required this.appState});
+
+  @override
+  State<AnalyticsScreen> createState() => _AnalyticsScreenState();
+}
+
+class _AnalyticsScreenState extends State<AnalyticsScreen> {
+  ChartPeriod _period = ChartPeriod.daily;
+  String? _selectedCategoryId; // null = All Tables
+  bool _showAmount = true; // true = Amt, false = Cts
+
+  List<_PeriodBucket> _buildBuckets(AppState state) {
+    final now = DateTime.now();
+    final List<({String label, DateTime start, DateTime end})> ranges = [];
+
+    switch (_period) {
+      case ChartPeriod.daily:
+        for (int i = 6; i >= 0; i--) {
+          final d = DateTime(now.year, now.month, now.day)
+              .subtract(Duration(days: i));
+          ranges.add((
+            label: intl.DateFormat('dd MMM').format(d),
+            start: d,
+            end: d.add(const Duration(days: 1)),
+          ));
+        }
+        break;
+      case ChartPeriod.weekly:
+        final monday = DateTime(now.year, now.month, now.day)
+            .subtract(Duration(days: now.weekday - 1));
+        for (int i = 5; i >= 0; i--) {
+          final start = monday.subtract(Duration(days: i * 7));
+          ranges.add((
+            label: intl.DateFormat('dd/MM').format(start),
+            start: start,
+            end: start.add(const Duration(days: 7)),
+          ));
+        }
+        break;
+      case ChartPeriod.monthly:
+        for (int i = 5; i >= 0; i--) {
+          final m = DateTime(now.year, now.month - i, 1);
+          final nextM = DateTime(m.year, m.month + 1, 1);
+          ranges.add((
+            label: intl.DateFormat('MMM yy').format(m),
+            start: m,
+            end: nextM,
+          ));
+        }
+        break;
+      case ChartPeriod.yearly:
+        for (int i = 3; i >= 0; i--) {
+          final y = DateTime(now.year - i, 1, 1);
+          final nextY = DateTime(y.year + 1, 1, 1);
+          ranges.add((
+            label: '${y.year}',
+            start: y,
+            end: nextY,
+          ));
+        }
+        break;
+    }
+
+    final relevantHistory = state.history.where((h) {
+      if (h.isUndone) return false;
+      if (_selectedCategoryId != null && h.categoryId != _selectedCategoryId) {
+        return false;
+      }
+      return h.action == HistoryAction.entry ||
+          h.action == HistoryAction.update ||
+          h.action == HistoryAction.add ||
+          h.action == HistoryAction.remove;
+    }).toList();
+
+    final buckets = ranges.map((r) {
+      double cts = 0.0;
+      double amt = 0.0;
+      for (final h in relevantHistory) {
+        if (!h.timestamp.isBefore(r.start) && h.timestamp.isBefore(r.end)) {
+          if (h.action == HistoryAction.update) {
+            cts += h.cts - (h.oldCts ?? 0.0);
+            amt += h.amt - (h.oldAmt ?? 0.0);
+          } else {
+            cts += h.cts;
+            amt += h.amt;
+          }
+        }
+      }
+      return _PeriodBucket(label: r.label, netCts: cts, netAmt: amt);
+    }).toList();
+
+    // Compute 3-color trend vs previous period
+    for (int i = 0; i < buckets.length; i++) {
+      final curr = _showAmount ? buckets[i].netAmt : buckets[i].netCts;
+      if (i == 0) {
+        if (curr > 0) {
+          buckets[i].trend = TrendState.increased;
+        } else if (curr < 0) {
+          buckets[i].trend = TrendState.decreased;
+        } else {
+          buckets[i].trend = TrendState.same;
+        }
+        buckets[i].changePct = 0.0;
+      } else {
+        final prev =
+            _showAmount ? buckets[i - 1].netAmt : buckets[i - 1].netCts;
+        final diff = curr - prev;
+        if (diff.abs() < 1e-6) {
+          buckets[i].trend = TrendState.same;
+          buckets[i].changePct = 0.0;
+        } else if (diff > 0) {
+          buckets[i].trend = TrendState.increased;
+          buckets[i].changePct = prev.abs() < 1e-6 ? 100.0 : (diff / prev.abs()) * 100;
+        } else {
+          buckets[i].trend = TrendState.decreased;
+          buckets[i].changePct = prev.abs() < 1e-6 ? -100.0 : (diff / prev.abs()) * 100;
+        }
+      }
+    }
+
+    return buckets;
+  }
+
+  Color _trendColor(TrendState t) {
+    switch (t) {
+      case TrendState.increased:
+        return Colors.green.shade600;
+      case TrendState.decreased:
+        return Colors.red.shade600;
+      case TrendState.same:
+        return Colors.orange.shade600;
+    }
+  }
+
+  String _trendLabel(TrendState t) {
+    switch (t) {
+      case TrendState.increased:
+        return 'Increased';
+      case TrendState.decreased:
+        return 'Decreased';
+      case TrendState.same:
+        return 'No Change';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = widget.appState;
+    final settings = state.settings;
+    final fs = settings.fontSize;
+    final theme = Theme.of(context);
+
+    final buckets = _buildBuckets(state);
+    final latest = buckets.isNotEmpty ? buckets.last : null;
+    final grandCts = state.grandTotalCts;
+
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        // 1. Period Selector (Daily / Weekly / Monthly / Yearly)
+        SegmentedButton<ChartPeriod>(
+          style: SegmentedButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            textStyle: TextStyle(fontSize: fs - 2),
+          ),
+          segments: const [
+            ButtonSegment(value: ChartPeriod.daily, label: Text('Daily')),
+            ButtonSegment(value: ChartPeriod.weekly, label: Text('Weekly')),
+            ButtonSegment(value: ChartPeriod.monthly, label: Text('Monthly')),
+            ButtonSegment(value: ChartPeriod.yearly, label: Text('Yearly')),
+          ],
+          selected: {_period},
+          onSelectionChanged: (v) => setState(() => _period = v.first),
+        ),
+        const SizedBox(height: 10),
+
+        // 2. Table Filter Chips + Metric Toggle
+        Row(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    FilterChip(
+                      label: Text('All Tables',
+                          style: TextStyle(fontSize: fs - 2)),
+                      selected: _selectedCategoryId == null,
+                      onSelected: (_) =>
+                          setState(() => _selectedCategoryId = null),
+                    ),
+                    const SizedBox(width: 6),
+                    ...state.categories.map((c) => Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: FilterChip(
+                            label: Text(c.name,
+                                style: TextStyle(fontSize: fs - 2)),
+                            selected: _selectedCategoryId == c.id,
+                            onSelected: (_) =>
+                                setState(() => _selectedCategoryId = c.id),
+                          ),
+                        )),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            ChoiceChip(
+              label: Text(_showAmount ? settings.currencySymbol : 'Cts',
+                  style: TextStyle(
+                      fontSize: fs - 2, fontWeight: FontWeight.bold)),
+              selected: true,
+              onSelected: (_) => setState(() => _showAmount = !_showAmount),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+
+        // 3. 3-Color Legend & Latest Trend Banner
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Progress Chart (${_showAmount ? 'Amount' : 'Carats'})',
+                      style: TextStyle(
+                          fontSize: fs, fontWeight: FontWeight.bold),
+                    ),
+                    if (latest != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: _trendColor(latest.trend)
+                              .withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          '${_trendLabel(latest.trend)} (${latest.changePct >= 0 ? '+' : ''}${latest.changePct.toStringAsFixed(1)}%)',
+                          style: TextStyle(
+                            fontSize: fs - 2,
+                            fontWeight: FontWeight.bold,
+                            color: _trendColor(latest.trend),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 14,
+                  runSpacing: 4,
+                  children: [
+                    _legendDot(Colors.green.shade600, 'Increased', fs),
+                    _legendDot(Colors.red.shade600, 'Decreased', fs),
+                    _legendDot(Colors.orange.shade600, 'Same / Neutral', fs),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  height: 200,
+                  width: double.infinity,
+                  child: CustomPaint(
+                    painter: _ProgressBarChartPainter(
+                      buckets: buckets,
+                      showAmount: _showAmount,
+                      settings: settings,
+                      textColor:
+                          theme.textTheme.bodyMedium?.color ?? Colors.black87,
+                      gridColor: theme.dividerColor,
+                      colorForTrend: _trendColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // 4. Table-Wise Breakdown Cards
+        Text(
+          'Table-Wise Status',
+          style: TextStyle(fontSize: fs + 1, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 8),
+        ...state.categories.map((cat) {
+          final share = grandCts == 0 ? 0.0 : (cat.totalCts / grandCts);
+          // Compare table's lot3 (+) vs lot4 (-) net direction
+          final netPlus = cat.sumLotCts(3);
+          final netMinus = cat.sumLotCts(4).abs();
+          final TrendState catTrend;
+          if (netPlus > netMinus) {
+            catTrend = TrendState.increased;
+          } else if (netMinus > netPlus) {
+            catTrend = TrendState.decreased;
+          } else {
+            catTrend = TrendState.same;
+          }
+          final tColor = _trendColor(catTrend);
+
+          return Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              leading: CircleAvatar(
+                backgroundColor: tColor.withValues(alpha: 0.14),
+                child: Text(
+                  cat.name,
+                  style: TextStyle(
+                    fontSize: fs - 2,
+                    fontWeight: FontWeight.bold,
+                    color: tColor,
+                  ),
+                ),
+              ),
+              title: Text(
+                '${AppFormatters.formatCts(cat.totalCts, settings)} Cts  •  ${AppFormatters.formatPercent(share)}',
+                style: TextStyle(fontSize: fs, fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(
+                'Avg: ${AppFormatters.formatRate(cat.avgRs, settings)}  |  Rows: ${cat.rows.length}',
+                style: TextStyle(fontSize: fs - 2),
+              ),
+              trailing: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    AppFormatters.formatAmt(cat.totalAmt, settings),
+                    style: TextStyle(
+                      fontSize: fs,
+                      fontWeight: FontWeight.bold,
+                      color: tColor,
+                    ),
+                  ),
+                  Text(
+                    _trendLabel(catTrend),
+                    style: TextStyle(
+                      fontSize: fs - 3,
+                      fontWeight: FontWeight.w600,
+                      color: tColor,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+
+  Widget _legendDot(Color color, String label, double fs) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 4),
+        Text(label, style: TextStyle(fontSize: fs - 2)),
+      ],
+    );
+  }
+}
+
+class _ProgressBarChartPainter extends CustomPainter {
+  final List<_PeriodBucket> buckets;
+  final bool showAmount;
+  final AppSettings settings;
+  final Color textColor;
+  final Color gridColor;
+  final Color Function(TrendState) colorForTrend;
+
+  _ProgressBarChartPainter({
+    required this.buckets,
+    required this.showAmount,
+    required this.settings,
+    required this.textColor,
+    required this.gridColor,
+    required this.colorForTrend,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (buckets.isEmpty) return;
+
+    const topPad = 22.0;
+    const bottomPad = 24.0;
+    final chartH = size.height - topPad - bottomPad;
+    final baseLineY = topPad + chartH;
+
+    double maxAbs = 1.0;
+    for (final b in buckets) {
+      final v = (showAmount ? b.netAmt : b.netCts).abs();
+      if (v > maxAbs) maxAbs = v;
+    }
+
+    // Horizontal grid lines
+    final gridPaint = Paint()
+      ..color = gridColor.withValues(alpha: 0.45)
+      ..strokeWidth = 1;
+    for (int g = 0; g <= 3; g++) {
+      final y = topPad + (chartH / 3) * g;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+    }
+
+    final slotW = size.width / buckets.length;
+    final barW = math.min(28.0, slotW * 0.52);
+
+    for (int i = 0; i < buckets.length; i++) {
+      final b = buckets[i];
+      final val = showAmount ? b.netAmt : b.netCts;
+      final ratio = (val.abs() / maxAbs).clamp(0.0, 1.0);
+      final barH = math.max(4.0, ratio * chartH);
+      final left = (i * slotW) + (slotW - barW) / 2;
+      final top = baseLineY - barH;
+
+      final barPaint = Paint()
+        ..color = colorForTrend(b.trend)
+        ..style = PaintingStyle.fill;
+
+      canvas.drawRRect(
+        RRect.fromRectAndCorners(
+          Rect.fromLTWH(left, top, barW, barH),
+          topLeft: const Radius.circular(5),
+          topRight: const Radius.circular(5),
+        ),
+        barPaint,
+      );
+
+      // Value label above bar
+      final valText = val == 0
+          ? '0'
+          : (showAmount
+              ? _compactNum(val, settings.currencySymbol)
+              : val.toStringAsFixed(1));
+      final valPainter = TextPainter(
+        text: TextSpan(
+          text: valText,
+          style: TextStyle(
+            fontSize: 9.5,
+            fontWeight: FontWeight.bold,
+            color: colorForTrend(b.trend),
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: slotW);
+      valPainter.paint(
+        canvas,
+        Offset(
+          (i * slotW) + (slotW - valPainter.width) / 2,
+          math.max(0, top - 14),
+        ),
+      );
+
+      // Period label below bar
+      final lblPainter = TextPainter(
+        text: TextSpan(
+          text: b.label,
+          style: TextStyle(fontSize: 10, color: textColor),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: slotW);
+      lblPainter.paint(
+        canvas,
+        Offset(
+          (i * slotW) + (slotW - lblPainter.width) / 2,
+          baseLineY + 6,
+        ),
+      );
+    }
+  }
+
+  String _compactNum(double v, String sym) {
+    final abs = v.abs();
+    final sign = v < 0 ? '-' : '';
+    if (abs >= 10000000) {
+      return '$sign$sym${(abs / 10000000).toStringAsFixed(1)}Cr';
+    } else if (abs >= 100000) {
+      return '$sign$sym${(abs / 100000).toStringAsFixed(1)}L';
+    } else if (abs >= 1000) {
+      return '$sign$sym${(abs / 1000).toStringAsFixed(1)}K';
+    }
+    return '$sign$sym${abs.toStringAsFixed(0)}';
+  }
+
+  @override
+  bool shouldRepaint(covariant _ProgressBarChartPainter oldDelegate) => true;
+}

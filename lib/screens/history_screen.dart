@@ -158,6 +158,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       const SizedBox(width: 6),
                       _actionChip('Remove (-)', HistoryAction.remove, fs),
                       const SizedBox(width: 6),
+                      _actionChip('Rate', HistoryAction.rateChange, fs),
+                      const SizedBox(width: 6),
                       _actionChip('Undo', HistoryAction.undo, fs),
                     ],
                   ),
@@ -334,6 +336,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
       case HistoryAction.categoryAdd:
       case HistoryAction.importExcel:
         return Colors.teal.shade700;
+      case HistoryAction.rateChange:
+        return Colors.indigo.shade700;
       case HistoryAction.rowDelete:
       case HistoryAction.categoryDelete:
         return Colors.red.shade400;
@@ -361,6 +365,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
         return Icons.delete_outline;
       case HistoryAction.importExcel:
         return Icons.upload_file;
+      case HistoryAction.rateChange:
+        return Icons.currency_exchange;
       case HistoryAction.undo:
         return Icons.undo;
     }
@@ -386,6 +392,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
         return 'SIZE +';
       case HistoryAction.importExcel:
         return 'IMPORT';
+      case HistoryAction.rateChange:
+        return 'RATE';
       case HistoryAction.undo:
         return 'UNDO';
     }

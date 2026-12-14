@@ -535,7 +535,30 @@ class AppState extends ChangeNotifier {
     await _saveAll();
   }
 
+  /// Updates USD rate manually and logs it in History without altering existing sheet entries.
+  Future<void> setManualUsdRate(double newRate) async {
+    if (newRate <= 0) return;
+    final oldRate = _settings.usdRate;
+    _settings.usdRate = newRate;
+    _settings.usdRateUpdatedAt = DateTime.now();
+    _addHistory(
+      HistoryEntry(
+        id: _uid(),
+        timestamp: DateTime.now(),
+        categoryName: 'Settings',
+        lotLabel: 'USD Rate (Manual)',
+        action: HistoryAction.rateChange,
+        rs: newRate,
+        note:
+            '1 USD: ₹${oldRate.toStringAsFixed(2)} → ₹${newRate.toStringAsFixed(2)}',
+      ),
+    );
+    notifyListeners();
+    await _saveAll();
+  }
+
   /// Fetches the live USD -> INR rate from open exchange APIs with fallback.
+  /// Never modifies existing saved sheet calculations.
   Future<double?> refreshLiveUsdRate({bool silent = false}) async {
     final endpoints = [
       'https://open.er-api.com/v6/latest/USD',
@@ -553,8 +576,23 @@ class AppState extends ChangeNotifier {
             final rates = json['rates'] as Map<String, dynamic>?;
             final inr = (rates?['INR'] as num?)?.toDouble();
             if (inr != null && inr > 1.0) {
+              final oldRate = _settings.usdRate;
               _settings.usdRate = inr;
               _settings.usdRateUpdatedAt = DateTime.now();
+              if ((inr - oldRate).abs() >= 0.01) {
+                _addHistory(
+                  HistoryEntry(
+                    id: _uid(),
+                    timestamp: DateTime.now(),
+                    categoryName: 'Settings',
+                    lotLabel: 'USD Rate (Live)',
+                    action: HistoryAction.rateChange,
+                    rs: inr,
+                    note:
+                        '1 USD: ₹${oldRate.toStringAsFixed(2)} → ₹${inr.toStringAsFixed(2)}',
+                  ),
+                );
+              }
               notifyListeners();
               await _saveAll();
               return inr;

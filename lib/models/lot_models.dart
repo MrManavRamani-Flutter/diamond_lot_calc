@@ -140,6 +140,7 @@ enum HistoryAction {
   categoryAdd,
   categoryDelete,
   importExcel,
+  rateChange,
   undo,
 }
 

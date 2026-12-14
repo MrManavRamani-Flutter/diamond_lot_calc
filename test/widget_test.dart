@@ -170,5 +170,12 @@ void main() {
     expect(state.grandTotalAmt, closeTo(beforeAmt / 85.0, 0.01));
     await state.convertAllRates(85.0);
     expect(state.grandTotalAmt, closeTo(beforeAmt, 0.1));
+
+    // Verify manual USD rate change logs in History without altering existing sheet entries
+    final lockedAmt = state.grandTotalAmt;
+    await state.setManualUsdRate(86.50);
+    expect(state.settings.usdRate, 86.50);
+    expect(state.grandTotalAmt, closeTo(lockedAmt, 0.001));
+    expect(state.history.first.action, HistoryAction.rateChange);
   });
 }
