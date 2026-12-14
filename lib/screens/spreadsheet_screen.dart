@@ -50,6 +50,7 @@ class SpreadsheetScreen extends StatefulWidget {
 
 class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
   double _zoomScale = 0.85;
+  bool _hideEmptyRows = false;
   final ScrollController _verticalCtrl = ScrollController();
   final Map<String, GlobalKey> _categoryKeys = {};
   final Map<String, ScrollController> _hScrollCtrls = {};
@@ -100,8 +101,11 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
 
   void _pruneStaleControllers(List<SizeCategory> categories) {
     final activeIds = categories.map((c) => c.id).toSet();
-    final staleScrollIds =
-        _hScrollCtrls.keys.where((id) => !activeIds.contains(id)).toList();
+    final staleScrollIds = _hScrollCtrls.keys.where((id) {
+      final baseId =
+          id.endsWith('_hdr') ? id.substring(0, id.length - 4) : id;
+      return !activeIds.contains(baseId);
+    }).toList();
     for (final id in staleScrollIds) {
       _hScrollCtrls.remove(id)?.dispose();
     }
@@ -224,11 +228,24 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     final sTotalW =
         sCtsW + sAvgW + sAmtW + sPctW + (gap * 3) + (18.0 * _zoomScale) + 2.0;
 
+    final btnStyle = TextStyle(
+      fontSize: 11 * _zoomScale,
+      fontWeight: FontWeight.bold,
+    );
+    final addBtnW = math.max(
+      86.0 * _zoomScale,
+      _measureText('Add', btnStyle, textScaler) + (36.0 * _zoomScale),
+    );
+    final removeBtnW = math.max(
+      106.0 * _zoomScale,
+      _measureText('Remove', btnStyle, textScaler) + (36.0 * _zoomScale),
+    );
+
     return (
       lot1: measureLot(1),
       lot2: measureLot(2),
-      lot3: measureLot(3, extraBtnW: 86.0 * _zoomScale),
-      lot4: measureLot(4, extraBtnW: 106.0 * _zoomScale),
+      lot3: measureLot(3, extraBtnW: addBtnW),
+      lot4: measureLot(4, extraBtnW: removeBtnW),
       summary: _SummaryColumnMetrics(
         ctsW: sCtsW,
         avgW: sAvgW,
@@ -239,41 +256,106 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     );
   }
 
-  Future<void> _editDirectLot(
-    SizeCategory cat,
-    SheetRowData row,
-    int lotIndex,
-  ) async {
-    final res = await showDialog<Map<String, double>>(
-      context: context,
-      builder: (_) => EditLotDialog(
-        categoryName: cat.name,
-        rowSrNo: row.srNo,
-        lotName: widget.appState.settings.getLotName(lotIndex),
-        initialData: row.getLot(lotIndex),
-        settings: widget.appState.settings,
-        allowNegativeCts: lotIndex == 4,
+  void _showUndoSnackBar(String message) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(message),
+        duration: const Duration(milliseconds: 1500),
+        action: SnackBarAction(
+          label: 'UNDO',
+          onPressed: () {
+            final target =
+                widget.appState.history.where((h) => h.canUndo).firstOrNull;
+            if (target != null) {
+              widget.appState.undoHistoryEntry(target);
+            }
+          },
+        ),
       ),
     );
-    if (res == null) return;
-    final cts = res['cts'] ?? 0.0;
-    final rs = res['rs'] ?? 0.0;
-    if (lotIndex <= 2) {
-      await widget.appState.updateDirectLot(
-        categoryId: cat.id,
-        rowId: row.id,
-        lotIndex: lotIndex,
-        cts: cts,
-        rs: rs,
+  }
+
+  bool _isRowNonEmpty(SheetRowData r) =>
+      r.lot1.cts.abs() > 1e-9 ||
+      r.lot1.amt.abs() > 1e-9 ||
+      r.lot2.cts.abs() > 1e-9 ||
+      r.lot2.amt.abs() > 1e-9 ||
+      r.lot3.cts.abs() > 1e-9 ||
+      r.lot3.amt.abs() > 1e-9 ||
+      r.lot4.cts.abs() > 1e-9 ||
+      r.lot4.amt.abs() > 1e-9;
+
+  Future<void> _editDirectLot(
+    SizeCategory cat,
+    SheetRowData initialRow,
+    int lotIndex,
+  ) async {
+    var rowIdx = cat.rows.indexWhere((r) => r.id == initialRow.id);
+    if (rowIdx == -1) return;
+
+    while (mounted) {
+      final row = cat.rows[rowIdx];
+      if (!mounted) break;
+      final res = await showDialog<Map<String, double>>(
+        context: context,
+        builder: (_) => EditLotDialog(
+          categoryName: cat.name,
+          rowSrNo: row.srNo,
+          lotName: widget.appState.settings.getLotName(lotIndex),
+          initialData: row.getLot(lotIndex),
+          settings: widget.appState.settings,
+          allowNegativeCts: lotIndex == 4,
+        ),
       );
-    } else {
-      await widget.appState.updateAccumulatedLotDirect(
-        categoryId: cat.id,
-        rowId: row.id,
-        lotIndex: lotIndex,
-        cts: cts,
-        rs: rs,
-      );
+      if (res == null) break;
+
+      final unchanged = res['unchanged'] == 1.0;
+      if (!unchanged) {
+        final cts = res['cts'] ?? 0.0;
+        final rs = res['rs'] ?? 0.0;
+        if (lotIndex <= 2) {
+          await widget.appState.updateDirectLot(
+            categoryId: cat.id,
+            rowId: row.id,
+            lotIndex: lotIndex,
+            cts: cts,
+            rs: rs,
+          );
+        } else {
+          await widget.appState.updateAccumulatedLotDirect(
+            categoryId: cat.id,
+            rowId: row.id,
+            lotIndex: lotIndex,
+            cts: cts,
+            rs: rs,
+          );
+        }
+        _showUndoSnackBar('Updated ${cat.name} • Row #${row.srNo}');
+      }
+
+      if (res['next'] == 1.0) {
+        if (_hideEmptyRows) {
+          var nextIdx = rowIdx + 1;
+          while (
+              nextIdx < cat.rows.length && !_isRowNonEmpty(cat.rows[nextIdx])) {
+            nextIdx++;
+          }
+          if (nextIdx >= cat.rows.length) break;
+          rowIdx = nextIdx;
+        } else {
+          if (rowIdx + 1 >= cat.rows.length) {
+            await widget.appState.addRow(cat.id);
+            if (!mounted) break;
+          }
+          rowIdx += 1;
+          if (rowIdx >= cat.rows.length) break;
+        }
+      } else {
+        break;
+      }
     }
   }
 
@@ -282,6 +364,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     SheetRowData row,
     bool isRemove,
   ) async {
+    final beforeCount = widget.appState.history.length;
     await showDialog<void>(
       context: context,
       builder: (_) => LotActionDialog(
@@ -313,6 +396,11 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
         },
       ),
     );
+    if (widget.appState.history.length > beforeCount) {
+      _showUndoSnackBar(
+        '${isRemove ? 'Removed from' : 'Added to'} ${cat.name} • Row #${row.srNo}',
+      );
+    }
   }
 
   Future<void> _confirmDeleteRow(SizeCategory cat, SheetRowData row) async {
@@ -342,6 +430,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     );
     if (confirmed == true) {
       await widget.appState.deleteRow(cat.id, row.id);
+      _showUndoSnackBar('Deleted Row #${row.srNo} from ${cat.name}');
     }
   }
 
@@ -379,6 +468,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     );
     if (confirm == true) {
       await widget.appState.deleteCategory(cat.id);
+      _showUndoSnackBar('Deleted table "${cat.name}"');
     }
   }
 
@@ -437,20 +527,22 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
         metrics.summary.totalW +
         delW;
 
+    final stickyHeaderH = 48.0 + (30.0 * _zoomScale) + (26.0 * _zoomScale);
+
     return Scrollbar(
       controller: _verticalCtrl,
       thumbVisibility: true,
-      child: SingleChildScrollView(
+      child: CustomScrollView(
         controller: _verticalCtrl,
-        padding: const EdgeInsets.only(bottom: 28),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // 1. Grand Summary Table
-            _buildGrandSummaryCard(state, settings, theme),
+        slivers: [
+          // 1. Grand Summary Table
+          SliverToBoxAdapter(
+            child: _buildGrandSummaryCard(state, settings, theme),
+          ),
 
-            // 2. Zoom Controls & Add Size Toolbar
-            Container(
+          // 2. Zoom Controls & Add Size Toolbar
+          SliverToBoxAdapter(
+            child: Container(
               margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
@@ -511,6 +603,22 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
+                        FilterChip(
+                          visualDensity: VisualDensity.compact,
+                          avatar: Icon(
+                            _hideEmptyRows
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined,
+                            size: 15,
+                          ),
+                          label: Text(
+                            'Hide Empty',
+                            style: TextStyle(fontSize: settings.fontSize - 2),
+                          ),
+                          selected: _hideEmptyRows,
+                          onSelected: (v) => setState(() => _hideEmptyRows = v),
+                        ),
+                        const SizedBox(width: 8),
                         Text(
                           'Jump: ',
                           style: TextStyle(
@@ -539,33 +647,130 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
                 ],
               ),
             ),
+          ),
 
-            // 3. ALL Size Categories in unified Table Cards (Control Bar + Excel Grid combined)
-            for (final cat in state.categories) ...[
-              const SizedBox(height: 12),
-              Container(
-                key: _keyForCategory(cat.id),
-                margin: const EdgeInsets.symmetric(horizontal: 8),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surface,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: theme.colorScheme.primary.withValues(alpha: 0.45),
-                    width: 1.2,
+          // 3. ALL Size Categories with Sticky Pinned Headers
+          for (int catIdx = 0; catIdx < state.categories.length; catIdx++) ...[
+            const SliverToBoxAdapter(child: SizedBox(height: 12)),
+            SliverMainAxisGroup(
+              slivers: [
+                SliverPersistentHeader(
+                  pinned: true,
+                  delegate: _StickyCategoryHeaderDelegate(
+                    height: stickyHeaderH,
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 8),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surface,
+                        borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(10)),
+                        border: Border(
+                          top: BorderSide(
+                            color: theme.colorScheme.primary
+                                .withValues(alpha: 0.45),
+                            width: 1.2,
+                          ),
+                          left: BorderSide(
+                            color: theme.colorScheme.primary
+                                .withValues(alpha: 0.45),
+                            width: 1.2,
+                          ),
+                          right: BorderSide(
+                            color: theme.colorScheme.primary
+                                .withValues(alpha: 0.45),
+                            width: 1.2,
+                          ),
+                        ),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(
+                        children: [
+                          SizedBox(
+                            height: 46,
+                            child: _buildCategoryControlBar(
+                              state.categories[catIdx],
+                              catIdx,
+                              state.categories.length,
+                              settings,
+                              theme,
+                            ),
+                          ),
+                          SingleChildScrollView(
+                            controller:
+                                _hCtrlFor('${state.categories[catIdx].id}_hdr'),
+                            scrollDirection: Axis.horizontal,
+                            child: SizedBox(
+                              width: totalGridW,
+                              child: Column(
+                                children: [
+                                  _buildGroupHeaderRow(
+                                    state.categories[catIdx],
+                                    settings,
+                                    theme,
+                                    fs,
+                                    srW,
+                                    metrics.lot1.totalW,
+                                    metrics.lot2.totalW,
+                                    metrics.lot3.totalW,
+                                    metrics.lot4.totalW,
+                                    metrics.summary.totalW,
+                                    delW,
+                                  ),
+                                  _buildSubHeaderRow(
+                                    settings,
+                                    theme,
+                                    fs,
+                                    srW,
+                                    metrics.lot1,
+                                    metrics.lot2,
+                                    metrics.lot3,
+                                    metrics.lot4,
+                                    metrics.summary,
+                                    delW,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildCategoryControlBar(cat, settings, theme),
-                    SingleChildScrollView(
-                      controller: _hCtrlFor(cat.id),
+                SliverToBoxAdapter(
+                  child: Container(
+                    key: _keyForCategory(state.categories[catIdx].id),
+                    margin: const EdgeInsets.symmetric(horizontal: 8),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surface,
+                      borderRadius: const BorderRadius.vertical(
+                          bottom: Radius.circular(10)),
+                      border: Border(
+                        bottom: BorderSide(
+                          color:
+                              theme.colorScheme.primary.withValues(alpha: 0.45),
+                          width: 1.2,
+                        ),
+                        left: BorderSide(
+                          color:
+                              theme.colorScheme.primary.withValues(alpha: 0.45),
+                          width: 1.2,
+                        ),
+                        right: BorderSide(
+                          color:
+                              theme.colorScheme.primary.withValues(alpha: 0.45),
+                          width: 1.2,
+                        ),
+                      ),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: SingleChildScrollView(
+                      controller: _hCtrlFor(state.categories[catIdx].id),
                       scrollDirection: Axis.horizontal,
                       child: SizedBox(
                         width: totalGridW,
-                        child: _buildCategoryExcelBlock(
-                          cat,
+                        child: _buildCategoryBodyBlock(
+                          state.categories[catIdx],
                           settings,
                           theme,
                           fs,
@@ -579,25 +784,28 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
                         ),
                       ),
                     ),
-                  ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ],
-        ),
+          const SliverToBoxAdapter(child: SizedBox(height: 28)),
+        ],
       ),
     );
   }
 
   Widget _buildCategoryControlBar(
     SizeCategory cat,
+    int catIdx,
+    int totalCats,
     AppSettings settings,
     ThemeData theme,
   ) {
-    final canDelete = widget.appState.categories.length > 1;
+    final canDelete = totalCats > 1;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
         color: theme.colorScheme.primaryContainer.withValues(alpha: 0.45),
         border: Border(
@@ -640,6 +848,24 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
               ),
             ),
           ),
+          if (totalCats > 1) ...[
+            IconButton(
+              icon: const Icon(Icons.arrow_upward, size: 17),
+              tooltip: 'Move Table Up',
+              visualDensity: VisualDensity.compact,
+              onPressed: catIdx == 0
+                  ? null
+                  : () => widget.appState.moveCategory(cat.id, -1),
+            ),
+            IconButton(
+              icon: const Icon(Icons.arrow_downward, size: 17),
+              tooltip: 'Move Table Down',
+              visualDensity: VisualDensity.compact,
+              onPressed: catIdx >= totalCats - 1
+                  ? null
+                  : () => widget.appState.moveCategory(cat.id, 1),
+            ),
+          ],
           IconButton(
             icon: const Icon(Icons.edit_outlined, size: 18),
             tooltip: 'Rename Table',
@@ -669,7 +895,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     );
   }
 
-  Widget _buildCategoryExcelBlock(
+  Widget _buildCategoryBodyBlock(
     SizeCategory cat,
     AppSettings settings,
     ThemeData theme,
@@ -685,47 +911,23 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildGroupHeaderRow(
-          cat,
-          settings,
-          theme,
-          fs,
-          srW,
-          m1.totalW,
-          m2.totalW,
-          m3.totalW,
-          m4.totalW,
-          mSum.totalW,
-          delW,
-        ),
-        _buildSubHeaderRow(
-          settings,
-          theme,
-          fs,
-          srW,
-          m1,
-          m2,
-          m3,
-          m4,
-          mSum,
-          delW,
-        ),
         for (int i = 0; i < cat.rows.length; i++)
-          _buildDataRow(
-            cat,
-            cat.rows[i],
-            i,
-            settings,
-            theme,
-            fs,
-            srW,
-            m1,
-            m2,
-            m3,
-            m4,
-            mSum,
-            delW,
-          ),
+          if (!_hideEmptyRows || _isRowNonEmpty(cat.rows[i]))
+            _buildDataRow(
+              cat,
+              cat.rows[i],
+              i,
+              settings,
+              theme,
+              fs,
+              srW,
+              m1,
+              m2,
+              m3,
+              m4,
+              mSum,
+              delW,
+            ),
         _buildTotalFooterRow(
           cat,
           settings,
@@ -1380,19 +1582,47 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
             ),
             SizedBox(
               width: delW,
-              child: InkWell(
-                onTap: cat.rows.length <= 1
-                    ? null
-                    : () => _confirmDeleteRow(cat, row),
-                child: Center(
-                  child: Icon(
-                    Icons.close,
-                    size: 15 * _zoomScale,
-                    color: cat.rows.length <= 1
-                        ? theme.disabledColor
-                        : theme.iconTheme.color,
-                  ),
+              child: PopupMenuButton<String>(
+                padding: EdgeInsets.zero,
+                tooltip: 'Row Actions',
+                icon: Icon(
+                  Icons.more_vert,
+                  size: 15 * _zoomScale,
+                  color: theme.hintColor,
                 ),
+                onSelected: (val) async {
+                  if (val == 'duplicate') {
+                    await widget.appState.duplicateRow(cat.id, row.id);
+                    _showUndoSnackBar('Duplicated Row #${row.srNo}');
+                  } else if (val == 'delete') {
+                    await _confirmDeleteRow(cat, row);
+                  }
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: 'duplicate',
+                    child: Row(
+                      children: [
+                        Icon(Icons.copy_all_outlined, size: 18),
+                        SizedBox(width: 8),
+                        Text('Duplicate Row'),
+                      ],
+                    ),
+                  ),
+                  if (cat.rows.length > 1)
+                    const PopupMenuItem(
+                      value: 'delete',
+                      child: Row(
+                        children: [
+                          Icon(Icons.delete_outline,
+                              size: 18, color: Colors.red),
+                          SizedBox(width: 8),
+                          Text('Delete Row',
+                              style: TextStyle(color: Colors.red)),
+                        ],
+                      ),
+                    ),
+                ],
               ),
             ),
           ],
@@ -1616,5 +1846,35 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
         ],
       ),
     );
+  }
+}
+
+class _StickyCategoryHeaderDelegate extends SliverPersistentHeaderDelegate {
+  final double height;
+  final Widget child;
+
+  const _StickyCategoryHeaderDelegate({
+    required this.height,
+    required this.child,
+  });
+
+  @override
+  double get minExtent => height;
+
+  @override
+  double get maxExtent => height;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return child;
+  }
+
+  @override
+  bool shouldRebuild(_StickyCategoryHeaderDelegate oldDelegate) {
+    return oldDelegate.height != height || oldDelegate.child != child;
   }
 }

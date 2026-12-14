@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/lot_models.dart';
 import '../screens/analytics_screen.dart';
+import '../screens/bin_screen.dart';
 import '../screens/history_screen.dart';
 import '../screens/pdf_preview_screen.dart';
 import '../screens/settings_screen.dart';
@@ -89,9 +90,25 @@ class _HomeShellState extends State<HomeShell> {
 
   Future<void> _handlePdfPreview() async {
     if (!mounted) return;
+    List<SavedLotSheet>? targets;
+    if (widget.appState.sheets.length > 1) {
+      final picked = await ExportSheetsDialog.show(
+        context,
+        sheets: widget.appState.sheets,
+        initialSelectedId: widget.appState.activeSheet.id,
+        title: 'Select Sheets for PDF',
+        confirmLabel: 'Preview PDF',
+        confirmIcon: Icons.picture_as_pdf_outlined,
+      );
+      if (picked == null || picked.isEmpty || !mounted) return;
+      targets = picked;
+    }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => PdfPreviewScreen(appState: widget.appState),
+        builder: (_) => PdfPreviewScreen(
+          appState: widget.appState,
+          targetSheets: targets,
+        ),
       ),
     );
   }
@@ -112,10 +129,35 @@ class _HomeShellState extends State<HomeShell> {
 
   Future<void> _quickUndo() async {
     final target = widget.appState.history.where((h) => h.canUndo).firstOrNull;
+    final latestSheetBin = widget.appState.bin
+        .where((b) => b.type == BinItemType.sheet)
+        .firstOrNull;
+
+    // If a sheet was deleted more recently than the latest history entry, restore it.
+    if (latestSheetBin != null &&
+        (target == null ||
+            latestSheetBin.deletedAt.isAfter(target.timestamp))) {
+      final err = await widget.appState.restoreBinItem(latestSheetBin);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              err ?? 'Restored sheet "${latestSheetBin.sheetName}" from Bin',
+            ),
+            duration: const Duration(milliseconds: 1500),
+          ),
+        );
+      }
+      return;
+    }
+
     if (target == null) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Nothing to undo')),
+          const SnackBar(
+            content: Text('Nothing to undo'),
+            duration: Duration(milliseconds: 1500),
+          ),
         );
       }
       return;
@@ -125,6 +167,7 @@ class _HomeShellState extends State<HomeShell> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Undid: ${target.lotLabel} (${target.categoryName})'),
+          duration: const Duration(milliseconds: 1500),
         ),
       );
     }
@@ -185,6 +228,28 @@ class _HomeShellState extends State<HomeShell> {
       if (mounted && widget.appState.sheets.length <= 1 && _tabIndex == 1) {
         setState(() => _tabIndex = 0);
       }
+      if (mounted) {
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text('Moved "${sheet.name}" to Bin'),
+            duration: const Duration(milliseconds: 1500),
+            action: SnackBarAction(
+              label: 'UNDO',
+              onPressed: () {
+                final binItem = widget.appState.bin
+                    .where((b) =>
+                        b.type == BinItemType.sheet && b.sheetId == sheet.id)
+                    .firstOrNull;
+                if (binItem != null) {
+                  widget.appState.restoreBinItem(binItem);
+                }
+              },
+            ),
+          ),
+        );
+      }
     }
   }
 
@@ -207,6 +272,7 @@ class _HomeShellState extends State<HomeShell> {
       ),
       AnalyticsScreen(appState: state),
       HistoryScreen(appState: state),
+      BinScreen(appState: state),
       SettingsScreen(
         appState: state,
         onExportExcel: () => _handleExcelExport(),
@@ -221,6 +287,7 @@ class _HomeShellState extends State<HomeShell> {
       'Saved Sheets (${state.sheets.length})',
       'Progress & Charts',
       'History Log',
+      'Recycle Bin (${state.bin.length})',
       'Settings',
     ];
     final theme = Theme.of(context);
@@ -248,6 +315,15 @@ class _HomeShellState extends State<HomeShell> {
                   icon: const Icon(Icons.folder_copy_outlined),
                   tooltip: 'Saved Sheets',
                   onPressed: () => setState(() => _tabIndex = 1),
+                ),
+              if (state.bin.isNotEmpty && _tabIndex != 4)
+                IconButton(
+                  icon: Badge(
+                    label: Text('${state.bin.length}'),
+                    child: const Icon(Icons.delete_outline),
+                  ),
+                  tooltip: 'Recycle Bin',
+                  onPressed: () => setState(() => _tabIndex = 4),
                 ),
               if (_busy)
                 const Padding(
@@ -396,10 +472,25 @@ class _HomeShellState extends State<HomeShell> {
                           onTap: () => _selectTab(3),
                         ),
                         ListTile(
-                          leading: const Icon(Icons.settings),
-                          title: const Text('Settings'),
+                          leading: const Icon(Icons.delete_outline),
+                          title: const Text('Recycle Bin'),
+                          trailing: state.bin.isEmpty
+                              ? null
+                              : CircleAvatar(
+                                  radius: 12,
+                                  child: Text(
+                                    '${state.bin.length}',
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                ),
                           selected: _tabIndex == 4,
                           onTap: () => _selectTab(4),
+                        ),
+                        ListTile(
+                          leading: const Icon(Icons.settings),
+                          title: const Text('Settings'),
+                          selected: _tabIndex == 5,
+                          onTap: () => _selectTab(5),
                         ),
                         const Divider(),
                         ListTile(
@@ -483,6 +574,15 @@ class _HomeShellState extends State<HomeShell> {
                         ),
                         selectedIcon: const Icon(Icons.history),
                         label: const Text('History'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Badge(
+                          isLabelVisible: state.bin.isNotEmpty,
+                          label: Text('${state.bin.length}'),
+                          child: const Icon(Icons.delete_outline),
+                        ),
+                        selectedIcon: const Icon(Icons.delete),
+                        label: const Text('Bin'),
                       ),
                       const NavigationRailDestination(
                         icon: Icon(Icons.settings_outlined),

@@ -13,6 +13,7 @@ class HistoryScreen extends StatefulWidget {
 
 class _HistoryScreenState extends State<HistoryScreen> {
   HistoryAction? _filterAction;
+  bool _filterTableActions = false;
   String _dateFilter = 'All'; // 'All', 'Today', '7Days'
   String _searchQuery = '';
   final TextEditingController _searchCtrl = TextEditingController();
@@ -66,7 +67,16 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final now = DateTime.now();
 
     final filtered = state.history.where((h) {
-      if (_filterAction != null && h.action != _filterAction) return false;
+      if (_filterTableActions) {
+        final isTableAction = h.action == HistoryAction.rowAdd ||
+            h.action == HistoryAction.rowDelete ||
+            h.action == HistoryAction.categoryAdd ||
+            h.action == HistoryAction.categoryDelete ||
+            h.action == HistoryAction.categoryRename;
+        if (!isTableAction) return false;
+      } else if (_filterAction != null && h.action != _filterAction) {
+        return false;
+      }
       if (_dateFilter == 'Today') {
         final sameDay = h.timestamp.year == now.year &&
             h.timestamp.month == now.month &&
@@ -146,8 +156,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       FilterChip(
                         label: Text('All (${state.history.length})',
                             style: TextStyle(fontSize: fs - 1)),
-                        selected: _filterAction == null,
-                        onSelected: (_) => setState(() => _filterAction = null),
+                        selected:
+                            _filterAction == null && !_filterTableActions,
+                        onSelected: (_) => setState(() {
+                          _filterAction = null;
+                          _filterTableActions = false;
+                        }),
                       ),
                       const SizedBox(width: 6),
                       _actionChip('Entry', HistoryAction.entry, fs),
@@ -157,6 +171,16 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       _actionChip('Add (+)', HistoryAction.add, fs),
                       const SizedBox(width: 6),
                       _actionChip('Remove (-)', HistoryAction.remove, fs),
+                      const SizedBox(width: 6),
+                      FilterChip(
+                        label: Text('Table / Row',
+                            style: TextStyle(fontSize: fs - 1)),
+                        selected: _filterTableActions,
+                        onSelected: (_) => setState(() {
+                          _filterTableActions = !_filterTableActions;
+                          if (_filterTableActions) _filterAction = null;
+                        }),
+                      ),
                       const SizedBox(width: 6),
                       _actionChip('Undo', HistoryAction.undo, fs),
                     ],
@@ -314,10 +338,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Widget _actionChip(String label, HistoryAction action, double fs) {
     return FilterChip(
       label: Text(label, style: TextStyle(fontSize: fs - 1)),
-      selected: _filterAction == action,
-      onSelected: (_) => setState(
-        () => _filterAction = _filterAction == action ? null : action,
-      ),
+      selected: !_filterTableActions && _filterAction == action,
+      onSelected: (_) => setState(() {
+        _filterTableActions = false;
+        _filterAction = _filterAction == action ? null : action;
+      }),
     );
   }
 
@@ -333,6 +358,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         return Colors.blue.shade700;
       case HistoryAction.rowAdd:
       case HistoryAction.categoryAdd:
+      case HistoryAction.categoryRename:
         return Colors.teal.shade700;
       case HistoryAction.rowDelete:
       case HistoryAction.categoryDelete:
@@ -356,6 +382,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
         return Icons.playlist_add;
       case HistoryAction.categoryAdd:
         return Icons.create_new_folder_outlined;
+      case HistoryAction.categoryRename:
+        return Icons.drive_file_rename_outline;
       case HistoryAction.rowDelete:
       case HistoryAction.categoryDelete:
         return Icons.delete_outline;
@@ -382,6 +410,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
         return 'SIZE -';
       case HistoryAction.categoryAdd:
         return 'SIZE +';
+      case HistoryAction.categoryRename:
+        return 'RENAME';
       case HistoryAction.undo:
         return 'UNDO';
     }

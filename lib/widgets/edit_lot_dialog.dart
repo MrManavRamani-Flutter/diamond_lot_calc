@@ -10,6 +10,7 @@ class EditLotDialog extends StatefulWidget {
   final SubLotData initialData;
   final AppSettings settings;
   final bool allowNegativeCts;
+  final bool showSaveAndNext;
 
   const EditLotDialog({
     super.key,
@@ -19,6 +20,7 @@ class EditLotDialog extends StatefulWidget {
     required this.initialData,
     required this.settings,
     this.allowNegativeCts = false,
+    this.showSaveAndNext = true,
   });
 
   @override
@@ -28,6 +30,8 @@ class EditLotDialog extends StatefulWidget {
 class _EditLotDialogState extends State<EditLotDialog> {
   late final TextEditingController _ctsCtrl;
   late final TextEditingController _rsCtrl;
+  late final String _initialCtsText;
+  late final String _initialRsText;
 
   double _previewCts = 0.0;
   double _previewRs = 0.0;
@@ -48,15 +52,14 @@ class _EditLotDialogState extends State<EditLotDialog> {
     _previewCts = widget.initialData.cts;
     _previewRs = widget.initialData.effectiveRs;
 
-    _ctsCtrl = TextEditingController(
-      text: _cleanNumText(
-        widget.initialData.cts,
-        maxDecimals: widget.settings.ctsDecimals,
-      ),
+    _initialCtsText = _cleanNumText(
+      widget.initialData.cts,
+      maxDecimals: widget.settings.ctsDecimals,
     );
-    _rsCtrl = TextEditingController(
-      text: _cleanNumText(_previewRs, maxDecimals: 2),
-    );
+    _initialRsText = _cleanNumText(_previewRs, maxDecimals: 2);
+
+    _ctsCtrl = TextEditingController(text: _initialCtsText);
+    _rsCtrl = TextEditingController(text: _initialRsText);
 
     _ctsCtrl.addListener(_updatePreview);
     _rsCtrl.addListener(_updatePreview);
@@ -78,9 +81,14 @@ class _EditLotDialogState extends State<EditLotDialog> {
     super.dispose();
   }
 
-  void _save() {
+  void _save({bool next = false}) {
     final cText = _ctsCtrl.text.trim();
     final rText = _rsCtrl.text.trim();
+    if (cText == _initialCtsText && rText == _initialRsText) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      Navigator.of(context).pop(next ? {'next': 1.0, 'unchanged': 1.0} : null);
+      return;
+    }
     final cts = cText.isEmpty ? 0.0 : double.tryParse(cText);
     final rs = rText.isEmpty ? 0.0 : double.tryParse(rText);
 
@@ -108,7 +116,11 @@ class _EditLotDialogState extends State<EditLotDialog> {
     }
 
     FocusManager.instance.primaryFocus?.unfocus();
-    Navigator.of(context).pop({'cts': cts!, 'rs': rs!});
+    Navigator.of(context).pop({
+      'cts': cts!,
+      'rs': rs!,
+      if (next) 'next': 1.0,
+    });
   }
 
   Future<void> _confirmClear() async {
@@ -279,7 +291,16 @@ class _EditLotDialogState extends State<EditLotDialog> {
                       child: const Text('Cancel'),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  if (widget.showSaveAndNext) ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton.tonal(
+                        onPressed: () => _save(next: true),
+                        child: const Text('Save & Next'),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: 8),
                   Expanded(
                     child: FilledButton.icon(
                       onPressed: _save,

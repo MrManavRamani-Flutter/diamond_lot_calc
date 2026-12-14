@@ -5,23 +5,35 @@ import '../models/lot_models.dart';
 class ExportSheetsDialog extends StatefulWidget {
   final List<SavedLotSheet> sheets;
   final String initialSelectedId;
+  final String title;
+  final String confirmLabel;
+  final IconData confirmIcon;
 
   const ExportSheetsDialog({
     super.key,
     required this.sheets,
     required this.initialSelectedId,
+    this.title = 'Select Sheets to Export',
+    this.confirmLabel = 'Export',
+    this.confirmIcon = Icons.file_download_outlined,
   });
 
   static Future<List<SavedLotSheet>?> show(
     BuildContext context, {
     required List<SavedLotSheet> sheets,
     required String initialSelectedId,
+    String title = 'Select Sheets to Export',
+    String confirmLabel = 'Export',
+    IconData confirmIcon = Icons.file_download_outlined,
   }) {
     return showDialog<List<SavedLotSheet>>(
       context: context,
       builder: (_) => ExportSheetsDialog(
         sheets: sheets,
         initialSelectedId: initialSelectedId,
+        title: title,
+        confirmLabel: confirmLabel,
+        confirmIcon: confirmIcon,
       ),
     );
   }
@@ -45,7 +57,7 @@ class _ExportSheetsDialogState extends State<ExportSheetsDialog> {
     final allSelected = _selectedIds.length == sheets.length;
 
     return AlertDialog(
-      title: const Text('Select Sheets to Export'),
+      title: Text(widget.title),
       content: SingleChildScrollView(
         child: SizedBox(
           width: 360,
@@ -122,8 +134,8 @@ class _ExportSheetsDialogState extends State<ExportSheetsDialog> {
                       sheets.where((s) => _selectedIds.contains(s.id)).toList();
                   Navigator.of(context).pop(picked);
                 },
-          icon: const Icon(Icons.file_download_outlined, size: 18),
-          label: const Text('Export'),
+          icon: Icon(widget.confirmIcon, size: 18),
+          label: Text(widget.confirmLabel),
         ),
       ],
     );

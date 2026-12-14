@@ -206,5 +206,88 @@ void main() {
     expect(AppFormatters.formatCts(-0.0, state.settings), '0.00');
     expect(AppFormatters.formatRate(-0.0, state.settings), '₹0');
     expect(AppFormatters.formatAmt(-0.0, state.settings), '₹0');
+
+    // 5. renameCategory logs HistoryAction.categoryRename
+    await state.renameCategory(cat.id, '-2 Special');
+    expect(state.history.first.action, HistoryAction.categoryRename);
+
+    // 6. resetToBlank invalidates prior undo entries & updates updatedAt
+    final beforeReset = state.activeSheet.updatedAt;
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await state.resetToBlank();
+    expect(state.grandTotalCts, 0.0);
+    expect(state.history.any((h) => h.canUndo), isFalse);
+    expect(state.activeSheet.updatedAt.isAfter(beforeReset), isTrue);
+
+    // 7. Recycle Bin: deleted row/category/sheet restores to exact original location
+    await state.emptyBin();
+    final sheetA = state.activeSheet;
+    final cat65 = sheetA.categories[1]; // -6.5
+    final row3 = cat65.rows[2]; // index 2
+    await state.updateDirectLot(
+      categoryId: cat65.id,
+      rowId: row3.id,
+      lotIndex: 1,
+      cts: 42.5,
+      rs: 3000.0,
+    );
+    await state.deleteRow(cat65.id, row3.id);
+    expect(cat65.rows.length, 9);
+    expect(state.bin.length, 1);
+    expect(state.bin.first.type, BinItemType.row);
+
+    // Switch to a different sheet before restoring from Bin
+    await state.createSheet('Sheet B');
+    expect(state.activeSheet.name, 'Sheet B');
+
+    final rowBinItem = state.bin.first;
+    final restoreErr = await state.restoreBinItem(rowBinItem);
+    expect(restoreErr, isNull);
+    expect(state.bin.isEmpty, isTrue);
+    expect(cat65.rows.length, 10);
+    expect(cat65.rows[2].lot1.cts, closeTo(42.5, 0.001));
+    expect(state.activeSheet.name, 'Sheet B'); // Still on Sheet B; restored to Sheet A!
+
+    // Delete Sheet B -> goes to Bin -> restore from Bin
+    final sheetBId = state.activeSheet.id;
+    await state.deleteSheet(sheetBId);
+    expect(state.sheets.length, 1);
+    expect(state.bin.first.type, BinItemType.sheet);
+    final sheetErr = await state.restoreBinItem(state.bin.first);
+    expect(sheetErr, isNull);
+    expect(state.sheets.length, 2);
+    expect(state.sheets.any((s) => s.id == sheetBId), isTrue);
+
+    // 8. Pin sheet, duplicateRow, moveCategory, multi-sheet PDF, & JSON Backup/Restore
+    await state.togglePinSheet(sheetBId);
+    expect(state.sheets.firstWhere((s) => s.id == sheetBId).isPinned, isTrue);
+
+    final activeCat = state.categories.first;
+    final firstRow = activeCat.rows.first;
+    await state.updateDirectLot(
+      categoryId: activeCat.id,
+      rowId: firstRow.id,
+      lotIndex: 1,
+      cts: 15.0,
+      rs: 2500.0,
+    );
+    await state.duplicateRow(activeCat.id, firstRow.id);
+    expect(activeCat.rows.length, 11);
+    expect(activeCat.rows[1].lot1.cts, closeTo(15.0, 0.001));
+
+    final firstCatId = state.categories[0].id;
+    await state.moveCategory(firstCatId, 1);
+    expect(state.categories[1].id, firstCatId);
+
+    final multiPdf =
+        await ExcelService.buildPdfBytesForSheets(state.sheets, state.settings);
+    expect(multiPdf.length, greaterThan(1000));
+
+    final backupJson = state.exportBackupJson();
+    await state.resetToBlank();
+    final importErr = await state.importBackupJson(backupJson);
+    expect(importErr, isNull);
+    expect(state.sheets.length, 2);
+    expect(state.categories[1].id, firstCatId);
   });
 }

@@ -139,6 +139,7 @@ enum HistoryAction {
   rowDelete,
   categoryAdd,
   categoryDelete,
+  categoryRename,
   undo,
 }
 
@@ -262,6 +263,7 @@ class SavedLotSheet {
   DateTime createdAt;
   DateTime updatedAt;
   DateTime lastOpenedAt;
+  bool isPinned;
 
   SavedLotSheet({
     required this.id,
@@ -271,6 +273,7 @@ class SavedLotSheet {
     DateTime? createdAt,
     DateTime? updatedAt,
     DateTime? lastOpenedAt,
+    this.isPinned = false,
   })  : history = history ?? [],
         createdAt = createdAt ?? DateTime.now(),
         updatedAt = updatedAt ?? DateTime.now(),
@@ -301,6 +304,7 @@ class SavedLotSheet {
         'createdAt': createdAt.toIso8601String(),
         'updatedAt': updatedAt.toIso8601String(),
         'lastOpenedAt': lastOpenedAt.toIso8601String(),
+        'isPinned': isPinned,
       };
 
   factory SavedLotSheet.fromJson(Map<String, dynamic> json) {
@@ -324,8 +328,68 @@ class SavedLotSheet {
       lastOpenedAt: json['lastOpenedAt'] != null
           ? (DateTime.tryParse(json['lastOpenedAt'] as String) ?? now)
           : now,
+      isPinned: (json['isPinned'] as bool?) ?? false,
     );
   }
+}
+
+enum BinItemType { row, category, sheet }
+
+class BinItem {
+  final String id;
+  final BinItemType type;
+  final DateTime deletedAt;
+  final String sheetId;
+  final String sheetName;
+  final String? categoryId;
+  final String? categoryName;
+  final int originalIndex;
+  final Map<String, dynamic> dataJson;
+  final String summary;
+
+  BinItem({
+    required this.id,
+    required this.type,
+    required this.deletedAt,
+    required this.sheetId,
+    required this.sheetName,
+    this.categoryId,
+    this.categoryName,
+    required this.originalIndex,
+    required this.dataJson,
+    this.summary = '',
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'type': type.name,
+        'deletedAt': deletedAt.toIso8601String(),
+        'sheetId': sheetId,
+        'sheetName': sheetName,
+        'categoryId': categoryId,
+        'categoryName': categoryName,
+        'originalIndex': originalIndex,
+        'dataJson': dataJson,
+        'summary': summary,
+      };
+
+  factory BinItem.fromJson(Map<String, dynamic> json) => BinItem(
+        id: json['id'] as String,
+        type: BinItemType.values.firstWhere(
+          (e) => e.name == json['type'],
+          orElse: () => BinItemType.row,
+        ),
+        deletedAt: DateTime.tryParse(json['deletedAt'] as String? ?? '') ??
+            DateTime.now(),
+        sheetId: (json['sheetId'] as String?) ?? '',
+        sheetName: (json['sheetName'] as String?) ?? '',
+        categoryId: json['categoryId'] as String?,
+        categoryName: json['categoryName'] as String?,
+        originalIndex: (json['originalIndex'] as int?) ?? 0,
+        dataJson: Map<String, dynamic>.from(
+            json['dataJson'] as Map<dynamic, dynamic>),
+        summary: (json['summary'] as String?) ?? '',
+      );
 }
 
 enum AppThemePreset {

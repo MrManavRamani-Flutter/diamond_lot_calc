@@ -9,10 +9,14 @@ class AppState extends ChangeNotifier {
   static const _legacyCategoriesKey = 'excel_app_cal_categories_v1';
   static const _legacyHistoryKey = 'excel_app_cal_history_v1';
   static const _settingsKey = 'excel_app_cal_settings_v1';
+  static const _binKey = 'excel_app_cal_bin_v1';
+  static const int maxBinItems = 100;
+  static const int binRetentionDays = 30;
 
   List<SavedLotSheet> _sheets = [];
   int _activeSheetIndex = 0;
   AppSettings _settings = AppSettings();
+  List<BinItem> _bin = [];
   bool _isLoaded = false;
 
   List<SavedLotSheet> get sheets => _sheets;
@@ -21,6 +25,7 @@ class AppState extends ChangeNotifier {
   List<SizeCategory> get categories => activeSheet.categories;
   List<HistoryEntry> get history => activeSheet.history;
   AppSettings get settings => _settings;
+  List<BinItem> get bin => _bin;
   bool get isLoaded => _isLoaded;
 
   double get grandTotalCts =>
@@ -93,8 +98,29 @@ class AppState extends ChangeNotifier {
     _activeSheetIndex =
         (savedIdx >= 0 && savedIdx < _sheets.length) ? savedIdx : 0;
 
+    final binRaw = prefs.getString(_binKey);
+    if (binRaw != null) {
+      try {
+        final decoded = jsonDecode(binRaw) as List<dynamic>;
+        _bin = decoded
+            .map((e) => BinItem.fromJson(e as Map<String, dynamic>))
+            .toList();
+      } catch (_) {}
+    }
+    _pruneBin();
+
     _isLoaded = true;
     notifyListeners();
+  }
+
+  void _pruneBin() {
+    final now = DateTime.now();
+    _bin.removeWhere(
+      (b) => now.difference(b.deletedAt).inDays > binRetentionDays,
+    );
+    if (_bin.length > maxBinItems) {
+      _bin.removeRange(maxBinItems, _bin.length);
+    }
   }
 
   Future<void> _saveAll() async {
@@ -105,6 +131,10 @@ class AppState extends ChangeNotifier {
     );
     await prefs.setInt(_activeSheetIdxKey, _activeSheetIndex);
     await prefs.setString(_settingsKey, jsonEncode(_settings.toJson()));
+    await prefs.setString(
+      _binKey,
+      jsonEncode(_bin.map((b) => b.toJson()).toList()),
+    );
   }
 
   void _addHistory(HistoryEntry entry) {
@@ -185,10 +215,36 @@ class AppState extends ChangeNotifier {
     await _saveAll();
   }
 
+  Future<void> togglePinSheet(String sheetId) async {
+    for (final s in _sheets) {
+      if (s.id == sheetId) {
+        s.isPinned = !s.isPinned;
+        break;
+      }
+    }
+    notifyListeners();
+    await _saveAll();
+  }
+
   Future<void> deleteSheet(String sheetId) async {
     final idx = _sheets.indexWhere((s) => s.id == sheetId);
     if (idx == -1) return;
-    _sheets.removeAt(idx);
+    final removed = _sheets.removeAt(idx);
+    _bin.insert(
+      0,
+      BinItem(
+        id: 'bin_${DateTime.now().microsecondsSinceEpoch}',
+        type: BinItemType.sheet,
+        deletedAt: DateTime.now(),
+        sheetId: removed.id,
+        sheetName: removed.name,
+        originalIndex: idx,
+        dataJson: removed.toJson(),
+        summary:
+            '${removed.entryCount} entries • ${removed.categories.length} tables',
+      ),
+    );
+    _pruneBin();
     if (_sheets.isEmpty) {
       final now = DateTime.now();
       _sheets.add(
@@ -477,6 +533,43 @@ class AppState extends ChangeNotifier {
     await _saveAll();
   }
 
+  Future<void> duplicateRow(String categoryId, String rowId) async {
+    final cat = _findCategory(categoryId);
+    if (cat == null) return;
+    final idx = cat.rows.indexWhere((r) => r.id == rowId);
+    if (idx == -1) return;
+    final src = cat.rows[idx];
+    final cloned = SheetRowData(
+      id: '${categoryId}_row_${DateTime.now().microsecondsSinceEpoch}',
+      srNo: src.srNo + 1,
+      lot1: src.lot1.copy(),
+      lot2: src.lot2.copy(),
+      lot3: src.lot3.copy(),
+      lot4: src.lot4.copy(),
+    );
+    cat.rows.insert(idx + 1, cloned);
+    for (int i = 0; i < cat.rows.length; i++) {
+      cat.rows[i].srNo = i + 1;
+    }
+    _addHistory(
+      HistoryEntry(
+        id: _uid(),
+        timestamp: DateTime.now(),
+        categoryId: cat.id,
+        categoryName: cat.name,
+        rowId: cloned.id,
+        rowSrNo: cloned.srNo,
+        lotLabel: 'Row',
+        action: HistoryAction.rowAdd,
+        cts: cloned.totalCts,
+        amt: cloned.totalAmt,
+        note: 'Duplicated Row #${src.srNo} → #${cloned.srNo}',
+      ),
+    );
+    notifyListeners();
+    await _saveAll();
+  }
+
   Future<void> deleteRow(String categoryId, String rowId) async {
     final cat = _findCategory(categoryId);
     if (cat == null) return;
@@ -487,6 +580,24 @@ class AppState extends ChangeNotifier {
     for (int i = 0; i < cat.rows.length; i++) {
       cat.rows[i].srNo = i + 1;
     }
+
+    _bin.insert(
+      0,
+      BinItem(
+        id: 'bin_${DateTime.now().microsecondsSinceEpoch}',
+        type: BinItemType.row,
+        deletedAt: DateTime.now(),
+        sheetId: activeSheet.id,
+        sheetName: activeSheet.name,
+        categoryId: cat.id,
+        categoryName: cat.name,
+        originalIndex: idx,
+        dataJson: snapshot,
+        summary:
+            'Row #${removed.srNo} • ${removed.totalCts.toStringAsFixed(_settings.ctsDecimals)} Cts',
+      ),
+    );
+    _pruneBin();
 
     _addHistory(
       HistoryEntry(
@@ -555,10 +666,22 @@ class AppState extends ChangeNotifier {
         categoryId: cat.id,
         categoryName: trimmed,
         lotLabel: 'Category',
-        action: HistoryAction.update,
+        action: HistoryAction.categoryRename,
         note: 'Renamed table "$oldName" → "$trimmed"',
       ),
     );
+    notifyListeners();
+    await _saveAll();
+  }
+
+  Future<void> moveCategory(String categoryId, int delta) async {
+    final idx = categories.indexWhere((c) => c.id == categoryId);
+    if (idx == -1) return;
+    final target = idx + delta;
+    if (target < 0 || target >= categories.length) return;
+    final item = categories.removeAt(idx);
+    categories.insert(target, item);
+    activeSheet.updatedAt = DateTime.now();
     notifyListeners();
     await _saveAll();
   }
@@ -568,6 +691,24 @@ class AppState extends ChangeNotifier {
     final idx = categories.indexWhere((c) => c.id == categoryId);
     if (idx == -1) return;
     final removed = categories.removeAt(idx);
+    final catSnapshot = removed.toJson();
+    _bin.insert(
+      0,
+      BinItem(
+        id: 'bin_${DateTime.now().microsecondsSinceEpoch}',
+        type: BinItemType.category,
+        deletedAt: DateTime.now(),
+        sheetId: activeSheet.id,
+        sheetName: activeSheet.name,
+        categoryId: removed.id,
+        categoryName: removed.name,
+        originalIndex: idx,
+        dataJson: catSnapshot,
+        summary:
+            '${removed.rows.length} rows • ${removed.totalCts.toStringAsFixed(_settings.ctsDecimals)} Cts',
+      ),
+    );
+    _pruneBin();
     _addHistory(
       HistoryEntry(
         id: _uid(),
@@ -578,7 +719,7 @@ class AppState extends ChangeNotifier {
         action: HistoryAction.categoryDelete,
         cts: removed.totalCts,
         amt: removed.totalAmt,
-        deletedCategoryJson: removed.toJson(),
+        deletedCategoryJson: catSnapshot,
         deletedCategoryIndex: idx,
         note: 'Deleted size category "${removed.name}"',
       ),
@@ -610,6 +751,12 @@ class AppState extends ChangeNotifier {
               .clamp(0, categories.length);
       categories.insert(insertIdx, restoredCat);
       entry.isUndone = true;
+      _bin.removeWhere(
+        (b) =>
+            b.type == BinItemType.category &&
+            b.sheetId == activeSheet.id &&
+            b.categoryId == restoredCat.id,
+      );
       _addHistory(
         HistoryEntry(
           id: _uid(),
@@ -641,6 +788,13 @@ class AppState extends ChangeNotifier {
         cat.rows[i].srNo = i + 1;
       }
       entry.isUndone = true;
+      _bin.removeWhere(
+        (b) =>
+            b.type == BinItemType.row &&
+            b.sheetId == activeSheet.id &&
+            b.categoryId == cat.id &&
+            b.dataJson['id'] == restored.id,
+      );
       _addHistory(
         HistoryEntry(
           id: _uid(),
@@ -716,8 +870,184 @@ class AppState extends ChangeNotifier {
     return true;
   }
 
+  /// Restores a deleted row, table, or sheet from the Bin back into its exact original location.
+  /// Returns `null` on success, or a human-readable error message if the parent sheet/table is missing.
+  Future<String?> restoreBinItem(BinItem item) async {
+    switch (item.type) {
+      case BinItemType.sheet:
+        final restoredSheet = SavedLotSheet.fromJson(item.dataJson);
+        if (_sheets.length == 1 &&
+            _sheets.first.name == 'Main Sheet' &&
+            _sheets.first.entryCount == 0 &&
+            _sheets.first.history.isEmpty &&
+            _sheets.first.categories.length == 3) {
+          _sheets[0] = restoredSheet;
+          _activeSheetIndex = 0;
+        } else {
+          final insertIdx = item.originalIndex.clamp(0, _sheets.length);
+          _sheets.insert(insertIdx, restoredSheet);
+          _activeSheetIndex = insertIdx;
+        }
+        _bin.removeWhere((b) => b.id == item.id);
+        notifyListeners();
+        await _saveAll();
+        return null;
+
+      case BinItemType.category:
+        final targetSheet =
+            _sheets.where((s) => s.id == item.sheetId).firstOrNull;
+        if (targetSheet == null) {
+          return 'Parent sheet "${item.sheetName}" is not available. Restore the sheet first.';
+        }
+        final restoredCat = SizeCategory.fromJson(item.dataJson);
+        final insertIdx =
+            item.originalIndex.clamp(0, targetSheet.categories.length);
+        targetSheet.categories.insert(insertIdx, restoredCat);
+        targetSheet.updatedAt = DateTime.now();
+        for (final h in targetSheet.history) {
+          if (!h.isUndone &&
+              h.action == HistoryAction.categoryDelete &&
+              h.categoryId == restoredCat.id) {
+            h.isUndone = true;
+          }
+        }
+        targetSheet.history.insert(
+          0,
+          HistoryEntry(
+            id: _uid(),
+            timestamp: DateTime.now(),
+            categoryId: restoredCat.id,
+            categoryName: restoredCat.name,
+            lotLabel: 'Category',
+            action: HistoryAction.undo,
+            cts: restoredCat.totalCts,
+            amt: restoredCat.totalAmt,
+            note: 'Restored "${restoredCat.name}" from Bin',
+          ),
+        );
+        _bin.removeWhere((b) => b.id == item.id);
+        notifyListeners();
+        await _saveAll();
+        return null;
+
+      case BinItemType.row:
+        final targetSheet =
+            _sheets.where((s) => s.id == item.sheetId).firstOrNull;
+        if (targetSheet == null) {
+          return 'Parent sheet "${item.sheetName}" is not available. Restore the sheet first.';
+        }
+        final targetCat = targetSheet.categories
+            .where((c) => c.id == item.categoryId)
+            .firstOrNull;
+        if (targetCat == null) {
+          return 'Parent table "${item.categoryName ?? ''}" is not available. Restore the table first.';
+        }
+        final restoredRow = SheetRowData.fromJson(item.dataJson);
+        final insertIdx = item.originalIndex.clamp(0, targetCat.rows.length);
+        targetCat.rows.insert(insertIdx, restoredRow);
+        for (int i = 0; i < targetCat.rows.length; i++) {
+          targetCat.rows[i].srNo = i + 1;
+        }
+        targetSheet.updatedAt = DateTime.now();
+        for (final h in targetSheet.history) {
+          if (!h.isUndone &&
+              h.action == HistoryAction.rowDelete &&
+              h.rowId == restoredRow.id) {
+            h.isUndone = true;
+          }
+        }
+        targetSheet.history.insert(
+          0,
+          HistoryEntry(
+            id: _uid(),
+            timestamp: DateTime.now(),
+            categoryId: targetCat.id,
+            categoryName: targetCat.name,
+            rowSrNo: restoredRow.srNo,
+            lotLabel: 'Row',
+            action: HistoryAction.undo,
+            cts: restoredRow.totalCts,
+            amt: restoredRow.totalAmt,
+            note: 'Restored Row #${restoredRow.srNo} from Bin',
+          ),
+        );
+        _bin.removeWhere((b) => b.id == item.id);
+        notifyListeners();
+        await _saveAll();
+        return null;
+    }
+  }
+
+  Future<void> deleteBinItemPermanently(String binId) async {
+    _bin.removeWhere((b) => b.id == binId);
+    notifyListeners();
+    await _saveAll();
+  }
+
+  Future<void> emptyBin() async {
+    _bin.clear();
+    notifyListeners();
+    await _saveAll();
+  }
+
+  String exportBackupJson() {
+    return const JsonEncoder.withIndent('  ').convert({
+      'app': 'excel_app_cal',
+      'version': 1,
+      'exportedAt': DateTime.now().toIso8601String(),
+      'activeSheetIndex': _activeSheetIndex,
+      'settings': _settings.toJson(),
+      'sheets': _sheets.map((s) => s.toJson()).toList(),
+      'bin': _bin.map((b) => b.toJson()).toList(),
+    });
+  }
+
+  Future<String?> importBackupJson(String rawJson) async {
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is! Map<String, dynamic>) {
+        return 'Invalid backup file format.';
+      }
+      final sheetsList = decoded['sheets'];
+      if (sheetsList is! List || sheetsList.isEmpty) {
+        return 'Backup file contains no sheets.';
+      }
+      final parsedSheets = sheetsList
+          .map((e) => SavedLotSheet.fromJson(e as Map<String, dynamic>))
+          .toList();
+      final parsedSettings = decoded['settings'] is Map<String, dynamic>
+          ? AppSettings.fromJson(decoded['settings'] as Map<String, dynamic>)
+          : _settings;
+      final parsedBin = decoded['bin'] is List
+          ? (decoded['bin'] as List<dynamic>)
+              .map((e) => BinItem.fromJson(e as Map<String, dynamic>))
+              .toList()
+          : <BinItem>[];
+      final rawIdx = (decoded['activeSheetIndex'] as int?) ?? 0;
+
+      _sheets = parsedSheets;
+      _settings = parsedSettings;
+      _bin = parsedBin;
+      _pruneBin();
+      _activeSheetIndex =
+          (rawIdx >= 0 && rawIdx < _sheets.length) ? rawIdx : 0;
+
+      notifyListeners();
+      await _saveAll();
+      return null;
+    } catch (e) {
+      return 'Failed to restore backup: $e';
+    }
+  }
+
   Future<void> resetToBlank() async {
+    for (final h in activeSheet.history) {
+      if (!h.isUndone) {
+        h.isUndone = true;
+      }
+    }
     activeSheet.categories = _buildBlankCategories();
+    activeSheet.updatedAt = DateTime.now();
     notifyListeners();
     await _saveAll();
   }

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:excel/excel.dart' as xl;
@@ -429,9 +430,17 @@ class ExcelService {
     return filePath;
   }
 
-  /// Builds PDF bytes using bundled NotoSans TTF fonts so ₹ and all symbols render offline.
-  static Future<Uint8List> buildPdfBytes(AppState state) async {
-    final settings = state.settings;
+  /// Builds PDF bytes for the active sheet using bundled NotoSans TTF fonts.
+  static Future<Uint8List> buildPdfBytes(AppState state) {
+    return buildPdfBytesForSheets([state.activeSheet], state.settings);
+  }
+
+  /// Builds PDF bytes for one or more [SavedLotSheet]s (with Combined Summary when > 1 sheet).
+  static Future<Uint8List> buildPdfBytesForSheets(
+    List<SavedLotSheet> sheets,
+    AppSettings settings,
+  ) async {
+    final targetSheets = sheets;
     final regularData =
         await rootBundle.load('assets/fonts/NotoSans-Regular.ttf');
     final boldData = await rootBundle.load('assets/fonts/NotoSans-Bold.ttf');
@@ -441,129 +450,206 @@ class ExcelService {
     final doc = pw.Document(
       theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
     );
-    final grandCts = state.grandTotalCts;
 
-    doc.addPage(
-      pw.MultiPage(
-        pageFormat: PdfPageFormat.a4.landscape,
-        margin: const pw.EdgeInsets.all(20),
-        build: (context) => [
-          pw.Row(
-            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-            children: [
-              pw.Text(
-                '${state.activeSheet.name} - Valuation Report',
-                style:
-                    pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
-              ),
-              pw.Text(
-                AppFormatters.formatDateTime(DateTime.now()),
-                style: const pw.TextStyle(fontSize: 10),
-              ),
-            ],
-          ),
-          pw.SizedBox(height: 12),
-          pw.Text(
-            'Grand Summary',
-            style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
-          ),
-          pw.SizedBox(height: 6),
-          pw.TableHelper.fromTextArray(
-            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-            headers: ['Size', 'Total Cts', 'Avg Rate', 'Total Amt', '% Share'],
-            data: [
-              ...state.categories.map((c) {
-                final share = grandCts == 0 ? 0.0 : c.totalCts / grandCts;
-                return [
-                  c.name,
-                  AppFormatters.formatCts(c.totalCts, settings),
-                  AppFormatters.formatRate(c.avgRs, settings),
-                  AppFormatters.formatAmt(c.totalAmt, settings),
-                  AppFormatters.formatPercent(share),
-                ];
-              }),
-              [
-                'GRAND TOTAL',
-                AppFormatters.formatCts(grandCts, settings),
-                AppFormatters.formatRate(state.grandAvgRs, settings),
-                AppFormatters.formatAmt(state.grandTotalAmt, settings),
-                grandCts == 0.0 ? '0.00%' : '100.00%',
+    if (targetSheets.length > 1) {
+      final combinedCts =
+          targetSheets.fold(0.0, (sum, s) => sum + s.totalCts);
+      final combinedAmt =
+          targetSheets.fold(0.0, (sum, s) => sum + s.totalAmt);
+      final combinedAvg =
+          combinedCts == 0.0 ? 0.0 : (combinedAmt / combinedCts);
+
+      doc.addPage(
+        pw.MultiPage(
+          pageFormat: PdfPageFormat.a4.landscape,
+          margin: const pw.EdgeInsets.all(20),
+          build: (context) => [
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text(
+                  'Combined Valuation Report (${targetSheets.length} Sheets)',
+                  style: pw.TextStyle(
+                      fontSize: 18, fontWeight: pw.FontWeight.bold),
+                ),
+                pw.Text(
+                  AppFormatters.formatDateTime(DateTime.now()),
+                  style: const pw.TextStyle(fontSize: 10),
+                ),
               ],
-            ],
-          ),
-          pw.SizedBox(height: 16),
-          ...state.categories.expand((cat) {
-            final nonZeroRows = cat.rows
-                .where((r) => r.totalCts != 0.0 || r.totalAmt != 0.0)
-                .toList();
-            if (nonZeroRows.isEmpty) return <pw.Widget>[];
-            return [
-              pw.Text(
-                'Category: ${cat.name}',
-                style:
-                    pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
-              ),
-              pw.SizedBox(height: 6),
-              pw.TableHelper.fromTextArray(
-                headerStyle:
-                    pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
-                cellStyle: const pw.TextStyle(fontSize: 9),
-                headers: [
-                  'Sr',
-                  settings.lot1Name,
-                  settings.lot2Name,
-                  settings.lot3Name,
-                  settings.lot4Name,
-                  'Total Cts',
-                  'Avg Rate',
-                  'Total Amt',
+            ),
+            pw.SizedBox(height: 12),
+            pw.TableHelper.fromTextArray(
+              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+              headers: [
+                'Sheet Name',
+                'Tables',
+                'Total Cts',
+                'Avg Rate',
+                'Total Amt',
+                '% Share',
+              ],
+              data: [
+                ...targetSheets.map((s) {
+                  final avg = s.totalCts == 0.0 ? 0.0 : (s.totalAmt / s.totalCts);
+                  final share =
+                      combinedCts == 0.0 ? 0.0 : (s.totalCts / combinedCts);
+                  return [
+                    s.name,
+                    '${s.categories.length}',
+                    AppFormatters.formatCts(s.totalCts, settings),
+                    AppFormatters.formatRate(avg, settings),
+                    AppFormatters.formatAmt(s.totalAmt, settings),
+                    AppFormatters.formatPercent(share),
+                  ];
+                }),
+                [
+                  'COMBINED TOTAL',
+                  '',
+                  AppFormatters.formatCts(combinedCts, settings),
+                  AppFormatters.formatRate(combinedAvg, settings),
+                  AppFormatters.formatAmt(combinedAmt, settings),
+                  combinedCts == 0.0 ? '0.00%' : '100.00%',
                 ],
-                data: [
-                  ...nonZeroRows.map((r) => [
-                        '${r.srNo}',
-                        '${AppFormatters.formatCts(r.lot1.cts, settings)} (${AppFormatters.formatAmt(r.lot1.amt, settings)})',
-                        '${AppFormatters.formatCts(r.lot2.cts, settings)} (${AppFormatters.formatAmt(r.lot2.amt, settings)})',
-                        '${AppFormatters.formatCts(r.lot3.cts, settings)} (${AppFormatters.formatAmt(r.lot3.amt, settings)})',
-                        '${AppFormatters.formatCts(r.lot4.cts, settings)} (${AppFormatters.formatAmt(r.lot4.amt, settings)})',
-                        AppFormatters.formatCts(r.totalCts, settings),
-                        AppFormatters.formatRate(r.avgRs, settings),
-                        AppFormatters.formatAmt(r.totalAmt, settings),
-                      ]),
-                  [
-                    'TOT',
-                    AppFormatters.formatCts(cat.sumLotCts(1), settings),
-                    AppFormatters.formatCts(cat.sumLotCts(2), settings),
-                    AppFormatters.formatCts(cat.sumLotCts(3), settings),
-                    AppFormatters.formatCts(cat.sumLotCts(4), settings),
-                    AppFormatters.formatCts(cat.totalCts, settings),
-                    AppFormatters.formatRate(cat.avgRs, settings),
-                    AppFormatters.formatAmt(cat.totalAmt, settings),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    for (final lotSheet in targetSheets) {
+      final grandCts = lotSheet.totalCts;
+      final grandAmt = lotSheet.totalAmt;
+      final grandAvg = grandCts == 0.0 ? 0.0 : (grandAmt / grandCts);
+
+      doc.addPage(
+        pw.MultiPage(
+          pageFormat: PdfPageFormat.a4.landscape,
+          margin: const pw.EdgeInsets.all(20),
+          build: (context) => [
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text(
+                  '${lotSheet.name} - Valuation Report',
+                  style: pw.TextStyle(
+                      fontSize: 18, fontWeight: pw.FontWeight.bold),
+                ),
+                pw.Text(
+                  AppFormatters.formatDateTime(DateTime.now()),
+                  style: const pw.TextStyle(fontSize: 10),
+                ),
+              ],
+            ),
+            pw.SizedBox(height: 12),
+            pw.Text(
+              'Grand Summary',
+              style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
+            ),
+            pw.SizedBox(height: 6),
+            pw.TableHelper.fromTextArray(
+              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+              headers: ['Size', 'Total Cts', 'Avg Rate', 'Total Amt', '% Share'],
+              data: [
+                ...lotSheet.categories.map((c) {
+                  final share = grandCts == 0 ? 0.0 : c.totalCts / grandCts;
+                  return [
+                    c.name,
+                    AppFormatters.formatCts(c.totalCts, settings),
+                    AppFormatters.formatRate(c.avgRs, settings),
+                    AppFormatters.formatAmt(c.totalAmt, settings),
+                    AppFormatters.formatPercent(share),
+                  ];
+                }),
+                [
+                  'GRAND TOTAL',
+                  AppFormatters.formatCts(grandCts, settings),
+                  AppFormatters.formatRate(grandAvg, settings),
+                  AppFormatters.formatAmt(grandAmt, settings),
+                  grandCts == 0.0 ? '0.00%' : '100.00%',
+                ],
+              ],
+            ),
+            pw.SizedBox(height: 16),
+            ...lotSheet.categories.expand((cat) {
+              final nonZeroRows = cat.rows
+                  .where((r) => r.totalCts != 0.0 || r.totalAmt != 0.0)
+                  .toList();
+              if (nonZeroRows.isEmpty) return <pw.Widget>[];
+              return [
+                pw.Text(
+                  'Category: ${cat.name}',
+                  style: pw.TextStyle(
+                      fontSize: 13, fontWeight: pw.FontWeight.bold),
+                ),
+                pw.SizedBox(height: 6),
+                pw.TableHelper.fromTextArray(
+                  headerStyle:
+                      pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
+                  cellStyle: const pw.TextStyle(fontSize: 9),
+                  headers: [
+                    'Sr',
+                    settings.lot1Name,
+                    settings.lot2Name,
+                    settings.lot3Name,
+                    settings.lot4Name,
+                    'Total Cts',
+                    'Avg Rate',
+                    'Total Amt',
                   ],
-                ],
-              ),
-              pw.SizedBox(height: 14),
-            ];
-          }),
-        ],
-      ),
-    );
+                  data: [
+                    ...nonZeroRows.map((r) => [
+                          '${r.srNo}',
+                          '${AppFormatters.formatCts(r.lot1.cts, settings)} (${AppFormatters.formatAmt(r.lot1.amt, settings)})',
+                          '${AppFormatters.formatCts(r.lot2.cts, settings)} (${AppFormatters.formatAmt(r.lot2.amt, settings)})',
+                          '${AppFormatters.formatCts(r.lot3.cts, settings)} (${AppFormatters.formatAmt(r.lot3.amt, settings)})',
+                          '${AppFormatters.formatCts(r.lot4.cts, settings)} (${AppFormatters.formatAmt(r.lot4.amt, settings)})',
+                          AppFormatters.formatCts(r.totalCts, settings),
+                          AppFormatters.formatRate(r.avgRs, settings),
+                          AppFormatters.formatAmt(r.totalAmt, settings),
+                        ]),
+                    [
+                      'TOT',
+                      AppFormatters.formatCts(cat.sumLotCts(1), settings),
+                      AppFormatters.formatCts(cat.sumLotCts(2), settings),
+                      AppFormatters.formatCts(cat.sumLotCts(3), settings),
+                      AppFormatters.formatCts(cat.sumLotCts(4), settings),
+                      AppFormatters.formatCts(cat.totalCts, settings),
+                      AppFormatters.formatRate(cat.avgRs, settings),
+                      AppFormatters.formatAmt(cat.totalAmt, settings),
+                    ],
+                  ],
+                ),
+                pw.SizedBox(height: 14),
+              ];
+            }),
+          ],
+        ),
+      );
+    }
 
     return doc.save();
   }
 
   static Future<String?> sharePdf(
     BuildContext context,
-    AppState state,
-  ) async {
+    AppState state, {
+    List<SavedLotSheet>? sheets,
+  }) async {
+    final targetSheets =
+        (sheets != null && sheets.isNotEmpty) ? sheets : [state.activeSheet];
     final box = context.findRenderObject() as RenderBox?;
     final origin = box != null
         ? (box.localToGlobal(Offset.zero) & box.size)
         : const Rect.fromLTWH(0, 0, 100, 100);
 
-    final bytes = await buildPdfBytes(state);
-    final safeName = state.activeSheet.name
-        .replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_');
-    final fileName = '${safeName}_Report.pdf';
+    final bytes = await buildPdfBytesForSheets(targetSheets, state.settings);
+    final rawName = targetSheets.length == 1
+        ? '${targetSheets.first.name}_Report'
+        : 'Diamond_Lots_${targetSheets.length}_Sheets_Report';
+    final safeName = rawName.replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_');
+    final fileName = '$safeName.pdf';
 
     if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
       final savedUri = await FilePicker.saveFile(
@@ -591,5 +677,68 @@ class ExcelService {
       ),
     );
     return filePath;
+  }
+
+  /// Exports a full offline JSON backup of all sheets, settings, history, and Recycle Bin.
+  static Future<String?> exportJsonBackup(
+    BuildContext context,
+    AppState state,
+  ) async {
+    final box = context.findRenderObject() as RenderBox?;
+    final origin = box != null
+        ? (box.localToGlobal(Offset.zero) & box.size)
+        : const Rect.fromLTWH(0, 0, 100, 100);
+
+    final jsonStr = state.exportBackupJson();
+    final bytes = Uint8List.fromList(utf8.encode(jsonStr));
+    final ts = DateTime.now().toIso8601String().split('T').first;
+    final fileName = 'Diamond_Lot_Backup_$ts.json';
+
+    if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
+      final savedUri = await FilePicker.saveFile(
+        dialogTitle: 'Save Full Backup (.json)',
+        fileName: fileName,
+        bytes: bytes,
+      );
+      if (savedUri == null) return null;
+      final savedPath = savedUri.toFilePath();
+      if (!File(savedPath).existsSync()) {
+        await File(savedPath).writeAsBytes(bytes, flush: true);
+      }
+      return savedPath;
+    }
+
+    final dir = await getTemporaryDirectory();
+    final filePath = '${dir.path}/$fileName';
+    await File(filePath).writeAsBytes(bytes, flush: true);
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(filePath)],
+        subject: 'Diamond Lot Calculator Backup ($ts)',
+        sharePositionOrigin: origin,
+      ),
+    );
+    return filePath;
+  }
+
+  /// Picks a `.json` backup file and restores all sheets, settings, history, and Bin.
+  static Future<({bool cancelled, String? error})> importJsonBackup(
+    AppState state,
+  ) async {
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['json'],
+    );
+    if (files.isEmpty) {
+      return (cancelled: true, error: null);
+    }
+    final picked = files.first;
+    final path = picked.path;
+    if (path == null) {
+      return (cancelled: false, error: 'Could not read selected file.');
+    }
+    final rawJson = await File(path).readAsString();
+    final err = await state.importBackupJson(rawJson);
+    return (cancelled: false, error: err);
   }
 }

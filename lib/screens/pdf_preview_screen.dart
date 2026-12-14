@@ -1,11 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:printing/printing.dart';
+import '../models/lot_models.dart';
 import '../services/excel_service.dart';
 import '../state/app_state.dart';
 
 class PdfPreviewScreen extends StatefulWidget {
   final AppState appState;
-  const PdfPreviewScreen({super.key, required this.appState});
+  final List<SavedLotSheet>? targetSheets;
+  const PdfPreviewScreen({
+    super.key,
+    required this.appState,
+    this.targetSheets,
+  });
 
   @override
   State<PdfPreviewScreen> createState() => _PdfPreviewScreenState();
@@ -18,7 +24,11 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
     if (_sharing) return;
     setState(() => _sharing = true);
     try {
-      final path = await ExcelService.sharePdf(anchorCtx, widget.appState);
+      final path = await ExcelService.sharePdf(
+        anchorCtx,
+        widget.appState,
+        sheets: widget.targetSheets,
+      );
       if (path != null && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('PDF saved:\n$path')),
@@ -62,7 +72,10 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
         ],
       ),
       body: PdfPreview(
-        build: (_) => ExcelService.buildPdfBytes(widget.appState),
+        build: (_) => ExcelService.buildPdfBytesForSheets(
+          widget.targetSheets ?? [widget.appState.activeSheet],
+          widget.appState.settings,
+        ),
         canChangeOrientation: false,
         canChangePageFormat: false,
         allowSharing: false,

@@ -1,4 +1,6 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
 import '../models/lot_models.dart';
 import '../state/app_state.dart';
 import '../utils/formatters.dart';
@@ -49,6 +51,9 @@ class _SheetsHomeScreenState extends State<SheetsHomeScreen> {
         .toList();
 
     entries.sort((a, b) {
+      if (a.value.isPinned != b.value.isPinned) {
+        return a.value.isPinned ? -1 : 1;
+      }
       switch (_sortMode) {
         case _SheetSortMode.recentOpened:
           return b.value.lastOpenedAt.compareTo(a.value.lastOpenedAt);
@@ -63,6 +68,173 @@ class _SheetsHomeScreenState extends State<SheetsHomeScreen> {
       }
     });
     return entries;
+  }
+
+  void _showCombinedSummaryDialog(BuildContext context) {
+    final state = widget.appState;
+    final s = state.settings;
+    final fs = s.fontSize;
+    final sheets = state.sheets;
+    final totalCts = sheets.fold(0.0, (sum, sh) => sum + sh.totalCts);
+    final totalAmt = sheets.fold(0.0, (sum, sh) => sum + sh.totalAmt);
+    final avgRate = totalCts == 0.0 ? 0.0 : (totalAmt / totalCts);
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Combined Summary (${sheets.length} Sheets)'),
+        content: SizedBox(
+          width: 460,
+          child: SingleChildScrollView(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                headingRowHeight: 32,
+                dataRowMinHeight: 30,
+                dataRowMaxHeight: 34,
+                columnSpacing: 14,
+                horizontalMargin: 8,
+                columns: [
+                  DataColumn(
+                      label: Text('Sheet',
+                          style: TextStyle(
+                              fontSize: fs - 2, fontWeight: FontWeight.bold))),
+                  DataColumn(
+                      numeric: true,
+                      label: Text('Cts',
+                          style: TextStyle(
+                              fontSize: fs - 2, fontWeight: FontWeight.bold))),
+                  DataColumn(
+                      numeric: true,
+                      label: Text('Avg Rate',
+                          style: TextStyle(
+                              fontSize: fs - 2, fontWeight: FontWeight.bold))),
+                  DataColumn(
+                      numeric: true,
+                      label: Text('Total Amt',
+                          style: TextStyle(
+                              fontSize: fs - 2, fontWeight: FontWeight.bold))),
+                  DataColumn(
+                      numeric: true,
+                      label: Text('%',
+                          style: TextStyle(
+                              fontSize: fs - 2, fontWeight: FontWeight.bold))),
+                ],
+                rows: [
+                  ...sheets.map((sh) {
+                    final avg =
+                        sh.totalCts == 0.0 ? 0.0 : (sh.totalAmt / sh.totalCts);
+                    final pct = totalCts == 0.0 ? 0.0 : (sh.totalCts / totalCts);
+                    return DataRow(cells: [
+                      DataCell(Text(sh.name,
+                          style: TextStyle(
+                              fontSize: fs - 2, fontWeight: FontWeight.w600))),
+                      DataCell(Text(AppFormatters.formatCts(sh.totalCts, s),
+                          style: TextStyle(fontSize: fs - 2))),
+                      DataCell(Text(AppFormatters.formatRate(avg, s),
+                          style: TextStyle(fontSize: fs - 2))),
+                      DataCell(Text(AppFormatters.formatAmt(sh.totalAmt, s),
+                          style: TextStyle(fontSize: fs - 2))),
+                      DataCell(Text(AppFormatters.formatPercent(pct),
+                          style: TextStyle(fontSize: fs - 2))),
+                    ]);
+                  }),
+                  DataRow(
+                    color: WidgetStatePropertyAll(Theme.of(ctx)
+                        .colorScheme
+                        .primaryContainer
+                        .withValues(alpha: 0.35)),
+                    cells: [
+                      DataCell(Text('TOTAL',
+                          style: TextStyle(
+                              fontSize: fs - 2, fontWeight: FontWeight.bold))),
+                      DataCell(Text(AppFormatters.formatCts(totalCts, s),
+                          style: TextStyle(
+                              fontSize: fs - 2, fontWeight: FontWeight.bold))),
+                      DataCell(Text(AppFormatters.formatRate(avgRate, s),
+                          style: TextStyle(
+                              fontSize: fs - 2, fontWeight: FontWeight.bold))),
+                      DataCell(Text(AppFormatters.formatAmt(totalAmt, s),
+                          style: TextStyle(
+                              fontSize: fs - 2, fontWeight: FontWeight.bold))),
+                      DataCell(Text(totalCts == 0.0 ? '0.00%' : '100.00%',
+                          style: TextStyle(
+                              fontSize: fs - 2, fontWeight: FontWeight.bold))),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: () async {
+              final buf = StringBuffer();
+              buf.writeln('*Diamond Lot Calc — Combined Summary (${sheets.length} Sheets)*');
+              buf.writeln('─────────────────────');
+              for (final sh in sheets) {
+                final avg =
+                    sh.totalCts == 0.0 ? 0.0 : (sh.totalAmt / sh.totalCts);
+                final pct = totalCts == 0.0 ? 0.0 : (sh.totalCts / totalCts);
+                buf.writeln(
+                    '• ${sh.name}: ${AppFormatters.formatCts(sh.totalCts, s)} Cts | Avg ${AppFormatters.formatRate(avg, s)} | ${AppFormatters.formatAmt(sh.totalAmt, s)} (${AppFormatters.formatPercent(pct)})');
+              }
+              buf.writeln('─────────────────────');
+              buf.writeln(
+                  '*COMBINED TOTAL:* ${AppFormatters.formatCts(totalCts, s)} Cts | Avg ${AppFormatters.formatRate(avgRate, s)} | ${AppFormatters.formatAmt(totalAmt, s)}');
+              await Clipboard.setData(ClipboardData(text: buf.toString()));
+              if (ctx.mounted) {
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  const SnackBar(
+                    content: Text('Combined summary copied!'),
+                    duration: Duration(milliseconds: 1500),
+                  ),
+                );
+              }
+            },
+            icon: const Icon(Icons.copy, size: 16),
+            label: const Text('Copy'),
+          ),
+          Builder(
+            builder: (btnCtx) => TextButton.icon(
+              onPressed: () {
+                final buf = StringBuffer();
+                buf.writeln('*Diamond Lot Calc — Combined Summary (${sheets.length} Sheets)*');
+                buf.writeln('─────────────────────');
+                for (final sh in sheets) {
+                  final avg =
+                      sh.totalCts == 0.0 ? 0.0 : (sh.totalAmt / sh.totalCts);
+                  final pct = totalCts == 0.0 ? 0.0 : (sh.totalCts / totalCts);
+                  buf.writeln(
+                      '• ${sh.name}: ${AppFormatters.formatCts(sh.totalCts, s)} Cts | Avg ${AppFormatters.formatRate(avg, s)} | ${AppFormatters.formatAmt(sh.totalAmt, s)} (${AppFormatters.formatPercent(pct)})');
+                }
+                buf.writeln('─────────────────────');
+                buf.writeln(
+                    '*COMBINED TOTAL:* ${AppFormatters.formatCts(totalCts, s)} Cts | Avg ${AppFormatters.formatRate(avgRate, s)} | ${AppFormatters.formatAmt(totalAmt, s)}');
+                final box = btnCtx.findRenderObject() as RenderBox?;
+                final origin = box != null
+                    ? (box.localToGlobal(Offset.zero) & box.size)
+                    : const Rect.fromLTWH(0, 0, 100, 100);
+                SharePlus.instance.share(
+                  ShareParams(
+                    text: buf.toString(),
+                    subject: 'Combined Diamond Lot Summary',
+                    sharePositionOrigin: origin,
+                  ),
+                );
+              },
+              icon: const Icon(Icons.share, size: 16),
+              label: const Text('Share'),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -168,6 +340,14 @@ class _SheetsHomeScreenState extends State<SheetsHomeScreen> {
                       onTap: () =>
                           setState(() => _sortMode = _SheetSortMode.name),
                     ),
+                    if (state.sheets.length > 1) ...[
+                      const SizedBox(width: 8),
+                      ActionChip(
+                        avatar: const Icon(Icons.summarize_outlined, size: 16),
+                        label: const Text('Combined Summary'),
+                        onPressed: () => _showCombinedSummaryDialog(context),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -309,6 +489,21 @@ class _SheetsHomeScreenState extends State<SheetsHomeScreen> {
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
+                                  IconButton(
+                                    icon: Icon(
+                                      sheet.isPinned
+                                          ? Icons.star
+                                          : Icons.star_border,
+                                      size: 20,
+                                      color: sheet.isPinned
+                                          ? Colors.amber.shade700
+                                          : null,
+                                    ),
+                                    tooltip: sheet.isPinned ? 'Unpin' : 'Pin',
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () =>
+                                        state.togglePinSheet(sheet.id),
+                                  ),
                                   Builder(
                                     builder: (btnCtx) => IconButton(
                                       icon: const Icon(Icons.share_outlined,
@@ -324,6 +519,8 @@ class _SheetsHomeScreenState extends State<SheetsHomeScreen> {
                                     onSelected: (val) {
                                       if (val == 'open') {
                                         widget.onOpenSheet(idx);
+                                      } else if (val == 'pin') {
+                                        state.togglePinSheet(sheet.id);
                                       } else if (val == 'share') {
                                         widget.onShareSheet(ctx, sheet);
                                       } else if (val == 'rename') {
@@ -334,20 +531,25 @@ class _SheetsHomeScreenState extends State<SheetsHomeScreen> {
                                         widget.onDeleteSheet(sheet);
                                       }
                                     },
-                                    itemBuilder: (_) => const [
-                                      PopupMenuItem(
+                                    itemBuilder: (_) => [
+                                      const PopupMenuItem(
                                           value: 'open',
                                           child: Text('Open Sheet')),
                                       PopupMenuItem(
+                                          value: 'pin',
+                                          child: Text(sheet.isPinned
+                                              ? 'Unpin Sheet'
+                                              : 'Pin to Top')),
+                                      const PopupMenuItem(
                                           value: 'share',
                                           child: Text('Share / Export (.xlsx)')),
-                                      PopupMenuItem(
+                                      const PopupMenuItem(
                                           value: 'rename',
                                           child: Text('Rename')),
-                                      PopupMenuItem(
+                                      const PopupMenuItem(
                                           value: 'duplicate',
                                           child: Text('Duplicate')),
-                                      PopupMenuItem(
+                                      const PopupMenuItem(
                                           value: 'delete',
                                           child: Text('Delete',
                                               style: TextStyle(

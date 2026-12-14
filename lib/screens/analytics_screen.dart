@@ -35,6 +35,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   ChartPeriod _period = ChartPeriod.daily;
   String? _selectedCategoryId; // null = All Tables
   bool _showAmount = true; // true = Amt, false = Cts
+  int? _selectedBucketIndex;
 
   List<_PeriodBucket> _buildBuckets(AppState state) {
     final now = DateTime.now();
@@ -96,7 +97,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       return h.action == HistoryAction.entry ||
           h.action == HistoryAction.update ||
           h.action == HistoryAction.add ||
-          h.action == HistoryAction.remove;
+          h.action == HistoryAction.remove ||
+          h.action == HistoryAction.rowDelete ||
+          h.action == HistoryAction.categoryDelete;
     }).toList();
 
     final buckets = ranges.map((r) {
@@ -107,6 +110,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           if (h.action == HistoryAction.update) {
             cts += h.cts - (h.oldCts ?? 0.0);
             amt += h.amt - (h.oldAmt ?? 0.0);
+          } else if (h.action == HistoryAction.rowDelete ||
+              h.action == HistoryAction.categoryDelete) {
+            cts -= h.cts;
+            amt -= h.amt;
           } else {
             cts += h.cts;
             amt += h.amt;
@@ -182,9 +189,42 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       _selectedCategoryId = null;
     }
 
-    final buckets = _buildBuckets(state);
-    final hasChartData = buckets
+    var buckets = _buildBuckets(state);
+    var hasChartData = buckets
         .any((b) => b.netCts.abs() > 1e-9 || b.netAmt.abs() > 1e-9);
+    var usingLiveFallback = false;
+
+    if (!hasChartData && buckets.isNotEmpty) {
+      final liveCts = _selectedCategoryId == null
+          ? state.grandTotalCts
+          : (state.categories
+                  .where((c) => c.id == _selectedCategoryId)
+                  .firstOrNull
+                  ?.totalCts ??
+              0.0);
+      final liveAmt = _selectedCategoryId == null
+          ? state.grandTotalAmt
+          : (state.categories
+                  .where((c) => c.id == _selectedCategoryId)
+                  .firstOrNull
+                  ?.totalAmt ??
+              0.0);
+      if (liveCts.abs() > 1e-9 || liveAmt.abs() > 1e-9) {
+        usingLiveFallback = true;
+        hasChartData = true;
+        final last = buckets.last;
+        buckets[buckets.length - 1] = _PeriodBucket(
+          label: last.label,
+          netCts: liveCts,
+          netAmt: liveAmt,
+        )..trend = liveAmt >= 0 ? TrendState.increased : TrendState.decreased;
+      }
+    }
+
+    if (_selectedBucketIndex != null &&
+        _selectedBucketIndex! >= buckets.length) {
+      _selectedBucketIndex = null;
+    }
     final latest = (hasChartData && buckets.isNotEmpty) ? buckets.last : null;
     final grandCts = state.grandTotalCts;
 
@@ -346,26 +386,100 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                       ],
                     ),
                   )
-                else
+                else ...[
+                  if (usingLiveFallback)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        'Showing current live total (history log is empty)',
+                        style: TextStyle(
+                          fontSize: (fs - 2).clamp(10.0, 14.0),
+                          color: theme.colorScheme.primary,
+                          fontStyle: FontStyle.italic,
+                        ),
+                      ),
+                    ),
                   SizedBox(
                     height: 200,
                     width: double.infinity,
-                    child: CustomPaint(
-                      painter: _ProgressBarChartPainter(
-                        buckets: buckets,
-                        showAmount: _showAmount,
-                        settings: settings,
-                        textColor:
-                            theme.textTheme.bodyMedium?.color ?? Colors.black87,
-                        gridColor: theme.dividerColor,
-                        colorForTrend: _trendColor,
+                    child: LayoutBuilder(
+                      builder: (ctx, constraints) => GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTapDown: (details) {
+                          final slotW = constraints.maxWidth / buckets.length;
+                          final idx = (details.localPosition.dx / slotW)
+                              .floor()
+                              .clamp(0, buckets.length - 1);
+                          setState(() {
+                            _selectedBucketIndex =
+                                _selectedBucketIndex == idx ? null : idx;
+                          });
+                        },
+                        child: CustomPaint(
+                          painter: _ProgressBarChartPainter(
+                            buckets: buckets,
+                            showAmount: _showAmount,
+                            settings: settings,
+                            textColor: theme.textTheme.bodyMedium?.color ??
+                                Colors.black87,
+                            gridColor: theme.dividerColor,
+                            colorForTrend: _trendColor,
+                            selectedIndex: _selectedBucketIndex,
+                          ),
+                        ),
                       ),
                     ),
                   ),
+                  if (_selectedBucketIndex != null &&
+                      _selectedBucketIndex! < buckets.length) ...[
+                    const SizedBox(height: 10),
+                    Builder(builder: (_) {
+                      final b = buckets[_selectedBucketIndex!];
+                      final tColor = _trendColor(b.trend);
+                      return Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: tColor.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                              color: tColor.withValues(alpha: 0.45)),
+                        ),
+                        child: Wrap(
+                          spacing: 12,
+                          runSpacing: 4,
+                          alignment: WrapAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              '${b.label} (${_trendLabel(b.trend)})',
+                              style: TextStyle(
+                                fontSize: fs - 1,
+                                fontWeight: FontWeight.bold,
+                                color: tColor,
+                              ),
+                            ),
+                            Text(
+                              '${AppFormatters.formatCts(b.netCts, settings)} Cts  •  ${AppFormatters.formatAmt(b.netAmt, settings)}',
+                              style: TextStyle(
+                                fontSize: fs - 1,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ],
+                ],
               ],
             ),
           ),
         ),
+        if (grandCts.abs() > 1e-9) ...[
+          const SizedBox(height: 12),
+          _buildDonutShareCard(state, settings, theme, fs, grandCts),
+        ],
         const SizedBox(height: 12),
 
         // 4. Table-Wise Breakdown Cards
@@ -376,16 +490,26 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         const SizedBox(height: 8),
         ...state.categories.map((cat) {
           final share = grandCts == 0 ? 0.0 : (cat.totalCts / grandCts);
-          // Compare table's lot3 (+) vs lot4 (-) net direction
+          // Compare table's lot3 (+) vs lot4 (-) net direction, or active Lot 1/2 stock
           final netPlus = cat.sumLotCts(3);
           final netMinus = cat.sumLotCts(4).abs();
           final TrendState catTrend;
+          final String statusText;
           if (netPlus > netMinus) {
             catTrend = TrendState.increased;
+            statusText = '+Add > -Rem';
           } else if (netMinus > netPlus) {
             catTrend = TrendState.decreased;
+            statusText = '-Rem > +Add';
+          } else if (cat.totalCts > 1e-9) {
+            catTrend = TrendState.increased;
+            statusText = 'Active';
+          } else if (cat.totalCts < -1e-9) {
+            catTrend = TrendState.decreased;
+            statusText = 'Negative';
           } else {
             catTrend = TrendState.same;
+            statusText = 'Empty';
           }
           final tColor = _trendColor(catTrend);
 
@@ -435,7 +559,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                     ),
                   ),
                   Text(
-                    _trendLabel(catTrend),
+                    statusText,
                     style: TextStyle(
                       fontSize: (fs - 3).clamp(10.0, 14.0),
                       fontWeight: FontWeight.w600,
@@ -448,6 +572,109 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           );
         }),
       ],
+    );
+  }
+
+  Widget _buildDonutShareCard(
+    AppState state,
+    AppSettings settings,
+    ThemeData theme,
+    double fs,
+    double grandCts,
+  ) {
+    final palette = [
+      theme.colorScheme.primary,
+      Colors.teal.shade600,
+      Colors.amber.shade700,
+      Colors.indigo.shade500,
+      Colors.deepOrange.shade500,
+      Colors.purple.shade500,
+    ];
+    final nonZeroCats =
+        state.categories.where((c) => c.totalCts > 1e-9).toList();
+    if (nonZeroCats.isEmpty) return const SizedBox.shrink();
+    final positiveTotalCts =
+        nonZeroCats.fold(0.0, (sum, c) => sum + c.totalCts);
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Size % Share (Carats)',
+              style: TextStyle(fontSize: fs, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                SizedBox(
+                  width: 116,
+                  height: 116,
+                  child: CustomPaint(
+                    painter: _SizeShareDonutPainter(
+                      values: nonZeroCats.map((c) => c.totalCts).toList(),
+                      colors: [
+                        for (int i = 0; i < nonZeroCats.length; i++)
+                          palette[i % palette.length],
+                      ],
+                      centerLabel:
+                          '${AppFormatters.formatCts(positiveTotalCts, settings)}\nCts',
+                      textColor:
+                          theme.textTheme.bodyMedium?.color ?? Colors.black87,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (int i = 0; i < nonZeroCats.length; i++) ...[
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 3),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 10,
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  color: palette[i % palette.length],
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  nonZeroCats[i].name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: fs - 1,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                '${AppFormatters.formatCts(nonZeroCats[i].totalCts, settings)} (${AppFormatters.formatPercent(nonZeroCats[i].totalCts / positiveTotalCts)})',
+                                style: TextStyle(
+                                  fontSize: (fs - 2).clamp(10.0, 14.0),
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -474,6 +701,7 @@ class _ProgressBarChartPainter extends CustomPainter {
   final Color textColor;
   final Color gridColor;
   final Color Function(TrendState) colorForTrend;
+  final int? selectedIndex;
 
   _ProgressBarChartPainter({
     required this.buckets,
@@ -482,6 +710,7 @@ class _ProgressBarChartPainter extends CustomPainter {
     required this.textColor,
     required this.gridColor,
     required this.colorForTrend,
+    this.selectedIndex,
   });
 
   @override
@@ -534,6 +763,20 @@ class _ProgressBarChartPainter extends CustomPainter {
         ),
         barPaint,
       );
+      if (selectedIndex == i) {
+        final highlightPaint = Paint()
+          ..color = textColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0;
+        canvas.drawRRect(
+          RRect.fromRectAndCorners(
+            Rect.fromLTWH(left - 1, top - 1, barW + 2, barH + 2),
+            topLeft: const Radius.circular(6),
+            topRight: const Radius.circular(6),
+          ),
+          highlightPaint,
+        );
+      }
 
       // Value label above bar (single line, no wrapping)
       final valText = val == 0
@@ -597,4 +840,59 @@ class _ProgressBarChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ProgressBarChartPainter oldDelegate) => true;
+}
+
+class _SizeShareDonutPainter extends CustomPainter {
+  final List<double> values;
+  final List<Color> colors;
+  final String centerLabel;
+  final Color textColor;
+
+  _SizeShareDonutPainter({
+    required this.values,
+    required this.colors,
+    required this.centerLabel,
+    required this.textColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final total = values.fold(0.0, (a, b) => a + b);
+    if (total <= 0) return;
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = math.min(size.width, size.height) / 2 - 8;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+
+    double startAngle = -math.pi / 2;
+    for (int i = 0; i < values.length; i++) {
+      final sweep = (values[i] / total) * 2 * math.pi;
+      final paint = Paint()
+        ..color = colors[i]
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 18
+        ..strokeCap = StrokeCap.butt;
+      canvas.drawArc(rect, startAngle, sweep, false, paint);
+      startAngle += sweep;
+    }
+
+    final tp = TextPainter(
+      text: TextSpan(
+        text: centerLabel,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
+          color: textColor,
+        ),
+      ),
+      textAlign: TextAlign.center,
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: radius * 1.4);
+    tp.paint(
+      canvas,
+      Offset(center.dx - tp.width / 2, center.dy - tp.height / 2),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SizeShareDonutPainter oldDelegate) => true;
 }

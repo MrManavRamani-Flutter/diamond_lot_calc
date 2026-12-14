@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/lot_models.dart';
+import '../services/excel_service.dart';
 import '../state/app_state.dart';
 import '../widgets/text_prompt_dialog.dart';
 
@@ -376,6 +377,67 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 style: TextStyle(fontSize: fs - 2)),
                             trailing: const Icon(Icons.chevron_right),
                             onTap: widget.onPdfPreview,
+                          ),
+                          const Divider(height: 1),
+                          Builder(
+                            builder: (btnCtx) => ListTile(
+                              leading: Icon(Icons.backup_outlined,
+                                  color: theme.colorScheme.primary),
+                              title: Text('Export Full Backup (.json)',
+                                  style: TextStyle(
+                                      fontSize: fs,
+                                      fontWeight: FontWeight.w600)),
+                              subtitle: Text(
+                                  'Save all sheets, settings, history & Bin offline',
+                                  style: TextStyle(fontSize: fs - 2)),
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap: () async {
+                                try {
+                                  final path =
+                                      await ExcelService.exportJsonBackup(
+                                          btnCtx, state);
+                                  if (path != null && context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                          content:
+                                              Text('Backup saved:\n$path')),
+                                    );
+                                  }
+                                } catch (e) {
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                          content: Text('Backup failed: $e')),
+                                    );
+                                  }
+                                }
+                              },
+                            ),
+                          ),
+                          const Divider(height: 1),
+                          ListTile(
+                            leading: Icon(Icons.restore_page_outlined,
+                                color: theme.colorScheme.primary),
+                            title: Text('Restore Full Backup (.json)',
+                                style: TextStyle(
+                                    fontSize: fs, fontWeight: FontWeight.w600)),
+                            subtitle: Text(
+                                'Import a previously saved .json backup file',
+                                style: TextStyle(fontSize: fs - 2)),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () async {
+                              final res =
+                                  await ExcelService.importJsonBackup(state);
+                              if (res.cancelled || !context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    res.error ??
+                                        'Backup restored (${state.sheets.length} sheet(s))!',
+                                  ),
+                                ),
+                              );
+                            },
                           ),
                           const Divider(height: 1),
                           ListTile(
