@@ -46,23 +46,19 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
         ),
         title: const Text('PDF Preview'),
         actions: [
-          if (_sharing)
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 14),
-              child: SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            )
-          else
-            Builder(
-              builder: (btnCtx) => TextButton.icon(
-                icon: const Icon(Icons.ios_share, size: 18),
-                label: const Text('Share / Save'),
-                onPressed: () => _share(btnCtx),
-              ),
+          Builder(
+            builder: (btnCtx) => TextButton.icon(
+              icon: _sharing
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.ios_share, size: 18),
+              label: const Text('Share / Save'),
+              onPressed: _sharing ? null : () => _share(btnCtx),
             ),
+          ),
         ],
       ),
       body: PdfPreview(

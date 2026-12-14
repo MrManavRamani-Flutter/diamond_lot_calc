@@ -161,6 +161,7 @@ class _LotActionDialogState extends State<LotActionDialog> {
 
       if (!mounted) return;
       if (closeAfter) {
+        FocusManager.instance.primaryFocus?.unfocus();
         Navigator.of(context).pop();
       } else {
         setState(() {

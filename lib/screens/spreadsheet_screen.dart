@@ -471,7 +471,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
                         icon: const Icon(Icons.remove_circle_outline, size: 20),
                         tooltip: 'Zoom Out',
                         visualDensity: VisualDensity.compact,
-                        onPressed: _zoomOut,
+                        onPressed: _zoomScale <= 0.50 ? null : _zoomOut,
                       ),
                       InkWell(
                         onTap: _resetZoom,
@@ -493,7 +493,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
                         icon: const Icon(Icons.add_circle_outline, size: 20),
                         tooltip: 'Zoom In',
                         visualDensity: VisualDensity.compact,
-                        onPressed: _zoomIn,
+                        onPressed: _zoomScale >= 1.50 ? null : _zoomIn,
                       ),
                       const Spacer(),
                       FilledButton.tonalIcon(
@@ -589,19 +589,12 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     );
   }
 
-  static const _defaultCatIds = {
-    'cat_minus2',
-    'cat_minus65',
-    'cat_plus65',
-  };
-
   Widget _buildCategoryControlBar(
     SizeCategory cat,
     AppSettings settings,
     ThemeData theme,
   ) {
-    final isExtra = !_defaultCatIds.contains(cat.id);
-    final canDelete = isExtra || widget.appState.categories.length > 3;
+    final canDelete = widget.appState.categories.length > 1;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
@@ -979,7 +972,27 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
       children: [
         InkWell(
           onTap: () => _renameCategoryDialog(cat),
-          child: box(srW, cat.name),
+          child: Container(
+            width: srW,
+            height: 30 * _zoomScale,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            decoration: BoxDecoration(
+              color: headerBg,
+              border: Border(right: BorderSide(color: theme.dividerColor)),
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                cat.name,
+                style: TextStyle(
+                  color: headerFg,
+                  fontWeight: FontWeight.bold,
+                  fontSize: fs - (1 * _zoomScale),
+                ),
+              ),
+            ),
+          ),
         ),
         box(w1, settings.lot1Name),
         box(w2, settings.lot2Name),

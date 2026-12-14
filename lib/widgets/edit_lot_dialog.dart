@@ -107,6 +107,7 @@ class _EditLotDialogState extends State<EditLotDialog> {
       return;
     }
 
+    FocusManager.instance.primaryFocus?.unfocus();
     Navigator.of(context).pop({'cts': cts!, 'rs': rs!});
   }
 
@@ -131,6 +132,7 @@ class _EditLotDialogState extends State<EditLotDialog> {
       ),
     );
     if (confirm == true && mounted) {
+      FocusManager.instance.primaryFocus?.unfocus();
       Navigator.of(context).pop({'cts': 0.0, 'rs': 0.0});
     }
   }
@@ -179,12 +181,15 @@ class _EditLotDialogState extends State<EditLotDialog> {
                     ),
                   ),
                   TextButton.icon(
-                    onPressed: _confirmClear,
-                    icon: const Icon(Icons.delete_outline,
-                        size: 16, color: Colors.red),
-                    label: const Text('Clear',
-                        style: TextStyle(color: Colors.red, fontSize: 13)),
+                    onPressed: (widget.initialData.cts == 0.0 &&
+                            widget.initialData.rs == 0.0 &&
+                            widget.initialData.amt == 0.0)
+                        ? null
+                        : _confirmClear,
+                    icon: const Icon(Icons.delete_outline, size: 16),
+                    label: const Text('Clear', style: TextStyle(fontSize: 13)),
                     style: TextButton.styleFrom(
+                      foregroundColor: Colors.red,
                       visualDensity: VisualDensity.compact,
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                     ),
@@ -267,7 +272,10 @@ class _EditLotDialogState extends State<EditLotDialog> {
                 children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: () => Navigator.of(context).pop(),
+                      onPressed: () {
+                        FocusManager.instance.primaryFocus?.unfocus();
+                        Navigator.of(context).pop();
+                      },
                       child: const Text('Cancel'),
                     ),
                   ),

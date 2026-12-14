@@ -192,19 +192,22 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       padding: const EdgeInsets.all(12),
       children: [
         // 1. Period Selector (Daily / Weekly / Monthly / Yearly)
-        SegmentedButton<ChartPeriod>(
-          style: SegmentedButton.styleFrom(
-            visualDensity: VisualDensity.compact,
-            textStyle: TextStyle(fontSize: fs - 2),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SegmentedButton<ChartPeriod>(
+            style: SegmentedButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              textStyle: TextStyle(fontSize: (fs - 2).clamp(10.0, 15.0)),
+            ),
+            segments: const [
+              ButtonSegment(value: ChartPeriod.daily, label: Text('Daily')),
+              ButtonSegment(value: ChartPeriod.weekly, label: Text('Weekly')),
+              ButtonSegment(value: ChartPeriod.monthly, label: Text('Monthly')),
+              ButtonSegment(value: ChartPeriod.yearly, label: Text('Yearly')),
+            ],
+            selected: {_period},
+            onSelectionChanged: (v) => setState(() => _period = v.first),
           ),
-          segments: const [
-            ButtonSegment(value: ChartPeriod.daily, label: Text('Daily')),
-            ButtonSegment(value: ChartPeriod.weekly, label: Text('Weekly')),
-            ButtonSegment(value: ChartPeriod.monthly, label: Text('Monthly')),
-            ButtonSegment(value: ChartPeriod.yearly, label: Text('Yearly')),
-          ],
-          selected: {_period},
-          onSelectionChanged: (v) => setState(() => _period = v.first),
         ),
         const SizedBox(height: 10),
 
@@ -408,10 +411,14 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               ),
               title: Text(
                 '${AppFormatters.formatCts(cat.totalCts, settings)} Cts  •  ${AppFormatters.formatPercent(share)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: fs, fontWeight: FontWeight.bold),
               ),
               subtitle: Text(
                 'Avg: ${AppFormatters.formatRate(cat.avgRs, settings)}  |  Rows: ${cat.rows.length}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: fs - 2),
               ),
               trailing: Column(

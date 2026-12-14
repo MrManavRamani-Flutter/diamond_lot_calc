@@ -119,65 +119,67 @@ class _HomeShellState extends State<HomeShell> {
           final allSelected = selectedIds.length == sheets.length;
           return AlertDialog(
             title: const Text('Select Sheets to Export'),
-            content: SizedBox(
-              width: 360,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        '${selectedIds.length} of ${sheets.length} selected',
-                        style: Theme.of(ctx).textTheme.bodySmall,
-                      ),
-                      TextButton(
-                        onPressed: () {
-                          setDlgState(() {
-                            if (allSelected) {
-                              selectedIds.clear();
-                            } else {
-                              selectedIds.addAll(sheets.map((s) => s.id));
-                            }
-                          });
-                        },
-                        child: Text(allSelected ? 'Clear All' : 'Select All'),
-                      ),
-                    ],
-                  ),
-                  const Divider(height: 1),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 280),
-                    child: ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: sheets.length,
-                      itemBuilder: (_, i) {
-                        final s = sheets[i];
-                        final checked = selectedIds.contains(s.id);
-                        return CheckboxListTile(
-                          value: checked,
-                          dense: true,
-                          controlAffinity: ListTileControlAffinity.leading,
-                          title: Text(
-                            s.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text('${s.entryCount} entries'),
-                          onChanged: (v) {
+            content: SingleChildScrollView(
+              child: SizedBox(
+                width: 360,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          '${selectedIds.length} of ${sheets.length} selected',
+                          style: Theme.of(ctx).textTheme.bodySmall,
+                        ),
+                        TextButton(
+                          onPressed: () {
                             setDlgState(() {
-                              if (v == true) {
-                                selectedIds.add(s.id);
+                              if (allSelected) {
+                                selectedIds.clear();
                               } else {
-                                selectedIds.remove(s.id);
+                                selectedIds.addAll(sheets.map((s) => s.id));
                               }
                             });
                           },
-                        );
-                      },
+                          child: Text(allSelected ? 'Clear All' : 'Select All'),
+                        ),
+                      ],
                     ),
-                  ),
-                ],
+                    const Divider(height: 1),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 260),
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: sheets.length,
+                        itemBuilder: (_, i) {
+                          final s = sheets[i];
+                          final checked = selectedIds.contains(s.id);
+                          return CheckboxListTile(
+                            value: checked,
+                            dense: true,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            title: Text(
+                              s.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text('${s.entryCount} entries'),
+                            onChanged: (v) {
+                              setDlgState(() {
+                                if (v == true) {
+                                  selectedIds.add(s.id);
+                                } else {
+                                  selectedIds.remove(s.id);
+                                }
+                              });
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             actions: [
@@ -209,6 +211,11 @@ class _HomeShellState extends State<HomeShell> {
     List<SavedLotSheet>? explicitSheets,
   ]) async {
     if (_busy) return;
+    final box = (anchorContext ?? context).findRenderObject() as RenderBox?;
+    final shareOrigin = box != null
+        ? (box.localToGlobal(Offset.zero) & box.size)
+        : const Rect.fromLTWH(0, 0, 100, 100);
+
     List<SavedLotSheet> targets;
     if (explicitSheets != null) {
       targets = explicitSheets;
@@ -223,9 +230,10 @@ class _HomeShellState extends State<HomeShell> {
     setState(() => _busy = true);
     try {
       final path = await ExcelService.exportSheets(
-        anchorContext ?? context,
+        context,
         targets,
         widget.appState.settings,
+        shareOrigin: shareOrigin,
       );
       if (path != null && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -287,17 +295,14 @@ class _HomeShellState extends State<HomeShell> {
   Future<void> _createSheetDialog() async {
     final name = await TextPromptDialog.show(
       context,
-      title: 'New Sheet / Kapan',
-      labelText: 'Sheet Name (e.g. Kapan 101)',
+      title: 'New Sheet',
+      labelText: 'Sheet Name (e.g. Lot 101)',
       confirmLabel: 'Create',
     );
     if (name != null && name.trim().isNotEmpty) {
       await widget.appState.createSheet(name);
       if (mounted) {
         setState(() => _tabIndex = 0);
-        if (Navigator.of(context).canPop()) {
-          Navigator.of(context).pop();
-        }
       }
     }
   }
@@ -562,8 +567,13 @@ class _HomeShellState extends State<HomeShell> {
                     const Divider(),
                     ListTile(
                       leading: const Icon(Icons.add_box_outlined),
-                      title: const Text('New Sheet / Kapan'),
-                      onTap: _createSheetDialog,
+                      title: const Text('New Sheet'),
+                      onTap: () {
+                        if (Navigator.of(context).canPop()) {
+                          Navigator.of(context).pop();
+                        }
+                        _createSheetDialog();
+                      },
                     ),
                     ListTile(
                       leading: const Icon(Icons.file_download_outlined),

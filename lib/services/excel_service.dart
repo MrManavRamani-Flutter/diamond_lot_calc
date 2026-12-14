@@ -68,10 +68,8 @@ class ExcelService {
       _populateExcelSheet(sheet, lotSheet.categories, settings);
     }
 
-    if (targetSheets.length > 1 ||
-        (targetSheets.length == 1 &&
-            singleSheetName == null &&
-            !usedNames.contains('sheet1'))) {
+    if (!usedNames.contains('sheet1') &&
+        !(targetSheets.length == 1 && singleSheetName == 'Sheet1')) {
       excel.delete('Sheet1');
     }
 
@@ -140,11 +138,11 @@ class ExcelService {
       final cat = categories[catIdx];
       final baseCol = catIdx * 18;
 
-      // Row 0 (Excel Row 1): Merged Category Header
+      // Row 0 (Excel Row 1): Merged Category Header (all 17 columns including %)
       final hStart =
           xl.CellIndex.indexByColumnRow(columnIndex: baseCol, rowIndex: 0);
       final hEnd = xl.CellIndex.indexByColumnRow(
-          columnIndex: baseCol + 15, rowIndex: 0);
+          columnIndex: baseCol + 16, rowIndex: 0);
       sheet.merge(hStart, hEnd);
       final hCell = sheet.cell(hStart);
       hCell.value = xl.TextCellValue(cat.name);
@@ -377,13 +375,17 @@ class ExcelService {
   static Future<String?> exportSheets(
     BuildContext context,
     List<SavedLotSheet> sheets,
-    AppSettings settings,
-  ) async {
+    AppSettings settings, {
+    Rect? shareOrigin,
+  }) async {
     if (sheets.isEmpty) return null;
-    final box = context.findRenderObject() as RenderBox?;
-    final origin = box != null
-        ? (box.localToGlobal(Offset.zero) & box.size)
-        : const Rect.fromLTWH(0, 0, 100, 100);
+    final box = shareOrigin == null
+        ? context.findRenderObject() as RenderBox?
+        : null;
+    final origin = shareOrigin ??
+        (box != null
+            ? (box.localToGlobal(Offset.zero) & box.size)
+            : const Rect.fromLTWH(0, 0, 100, 100));
 
     final bytes = buildExcelBytesForSheets(
       sheets,
@@ -425,14 +427,6 @@ class ExcelService {
       ),
     );
     return filePath;
-  }
-
-  /// Cross-platform Excel Export for the active sheet.
-  static Future<String?> exportExcel(
-    BuildContext context,
-    AppState state,
-  ) async {
-    return exportSheets(context, [state.activeSheet], state.settings);
   }
 
   /// Builds PDF bytes using bundled NotoSans TTF fonts so ₹ and all symbols render offline.
@@ -493,7 +487,7 @@ class ExcelService {
                 AppFormatters.formatCts(grandCts, settings),
                 AppFormatters.formatRate(state.grandAvgRs, settings),
                 AppFormatters.formatAmt(state.grandTotalAmt, settings),
-                '100.00%',
+                grandCts == 0.0 ? '0.00%' : '100.00%',
               ],
             ],
           ),

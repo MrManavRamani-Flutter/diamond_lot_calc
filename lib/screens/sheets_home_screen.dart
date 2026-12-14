@@ -105,7 +105,7 @@ class _SheetsHomeScreenState extends State<SheetsHomeScreen> {
                     child: TextField(
                       controller: _searchCtrl,
                       decoration: InputDecoration(
-                        hintText: 'Search sheets / kapan...',
+                        hintText: 'Search sheets...',
                         prefixIcon: const Icon(Icons.search, size: 20),
                         suffixIcon: _query.isNotEmpty
                             ? IconButton(
@@ -175,73 +175,99 @@ class _SheetsHomeScreenState extends State<SheetsHomeScreen> {
           ),
         ),
 
-        // Quick Resume Recent Card
-        if (recentSheet != null && _query.isEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
-            child: Material(
-              color: theme.colorScheme.primaryContainer.withValues(alpha: 0.45),
-              borderRadius: BorderRadius.circular(12),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: () => widget.onOpenSheet(recentIndex),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                    children: [
-                      Icon(Icons.history,
-                          color: theme.colorScheme.primary, size: 22),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Recent: ${recentSheet.name}',
-                              style: TextStyle(
-                                fontSize: fs,
-                                fontWeight: FontWeight.bold,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            Text(
-                              'Opened ${AppFormatters.formatShortDateTime(recentSheet.lastOpenedAt)} • ${AppFormatters.formatCts(recentSheet.totalCts, s)} Cts',
-                              style: TextStyle(
-                                fontSize: (fs - 2).clamp(10.0, 16.0),
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      const Icon(Icons.arrow_forward_ios, size: 15),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-
-        // All Sheets List
+        // All Sheets List (with Recent card inside scrollable list so compact screens don't clip)
         Expanded(
           child: list.isEmpty
               ? Center(
-                  child: Text(
-                    'No matching sheets found.',
-                    style: TextStyle(
-                      fontSize: fs,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.search_off,
+                          size: 40, color: theme.hintColor),
+                      const SizedBox(height: 8),
+                      Text(
+                        'No matching sheets found.',
+                        style: TextStyle(
+                          fontSize: fs,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      if (_query.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        TextButton.icon(
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            setState(() => _query = '');
+                          },
+                          icon: const Icon(Icons.clear, size: 16),
+                          label: const Text('Clear Search'),
+                        ),
+                      ],
+                    ],
                   ),
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
-                  itemCount: list.length,
-                  itemBuilder: (ctx, i) {
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
+                  itemCount: list.length +
+                      ((recentSheet != null && _query.isEmpty) ? 1 : 0),
+                  itemBuilder: (ctx, rawIndex) {
+                    final showRecent = recentSheet != null && _query.isEmpty;
+                    if (showRecent && rawIndex == 0) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Material(
+                          color: theme.colorScheme.primaryContainer
+                              .withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(12),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => widget.onOpenSheet(recentIndex),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Row(
+                                children: [
+                                  Icon(Icons.history,
+                                      color: theme.colorScheme.primary,
+                                      size: 22),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Recent: ${recentSheet.name}',
+                                          style: TextStyle(
+                                            fontSize: fs,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        Text(
+                                          'Opened ${AppFormatters.formatShortDateTime(recentSheet.lastOpenedAt)} • ${AppFormatters.formatCts(recentSheet.totalCts, s)} Cts',
+                                          style: TextStyle(
+                                            fontSize:
+                                                (fs - 2).clamp(10.0, 16.0),
+                                            color: theme
+                                                .colorScheme.onSurfaceVariant,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  const Icon(Icons.arrow_forward_ios, size: 15),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+                    final i = showRecent ? rawIndex - 1 : rawIndex;
                     final idx = list[i].key;
                     final sheet = list[i].value;
                     final isCurrent = idx == state.activeSheetIndex;

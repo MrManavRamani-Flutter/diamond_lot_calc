@@ -139,7 +139,6 @@ enum HistoryAction {
   rowDelete,
   categoryAdd,
   categoryDelete,
-  rateChange,
   undo,
 }
 
@@ -342,7 +341,6 @@ enum AppThemePreset {
 }
 
 class AppSettings {
-  String currencyCode; // Always 'INR'
   int ctsDecimals; // 2 or 3
   int rateDecimals; // 0 or 2
   double fontSize; // 12.0 to 20.0
@@ -354,7 +352,6 @@ class AppSettings {
   String lot4Name;
 
   AppSettings({
-    this.currencyCode = 'INR',
     this.ctsDecimals = 2,
     this.rateDecimals = 0,
     this.fontSize = 14.0,
@@ -384,7 +381,6 @@ class AppSettings {
   }
 
   Map<String, dynamic> toJson() => {
-        'currencyCode': 'INR',
         'ctsDecimals': ctsDecimals,
         'rateDecimals': rateDecimals,
         'fontSize': fontSize,
@@ -397,7 +393,6 @@ class AppSettings {
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
-        currencyCode: 'INR',
         ctsDecimals: (json['ctsDecimals'] as int?) ?? 2,
         rateDecimals: (json['rateDecimals'] as int?) ?? 0,
         fontSize: ((json['fontSize'] as num?)?.toDouble() ?? 14.0).clamp(12.0, 20.0),

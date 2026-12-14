@@ -146,14 +146,16 @@ void main() {
       isA<xl.FormulaCellValue>(),
     );
 
-    // Multi-sheet export creates one worksheet tab per selected sheet
-    await state.createSheet('Kapan 101');
+    // Multi-sheet export creates one worksheet tab per selected sheet (even if one is named 'Sheet1')
+    await state.createSheet('Sheet 101');
+    await state.createSheet('Sheet1');
     final multiBytes =
         ExcelService.buildExcelBytesForSheets(state.sheets, state.settings);
     final multiDecoded = xl.Excel.decodeBytes(multiBytes);
-    expect(multiDecoded.tables.keys.length, 2);
+    expect(multiDecoded.tables.keys.length, 3);
+    expect(multiDecoded.tables.containsKey('Sheet1'), isTrue);
 
-    // Verify offline NotoSans PDF generation succeeds
+    // Verify offline NotoSans PDF generation succeeds (including on empty active sheet)
     final pdfBytes = await ExcelService.buildPdfBytes(state);
     expect(pdfBytes.length, greaterThan(1000));
   });
@@ -164,13 +166,13 @@ void main() {
     await state.init();
 
     // 1. Multi-sheet deleteSheet index shift & last-sheet blank reset
-    await state.createSheet('Kapan 1');
-    await state.createSheet('Kapan 2');
+    await state.createSheet('Sheet 1');
+    await state.createSheet('Sheet 2');
     expect(state.sheets.length, 3);
-    expect(state.activeSheet.name, 'Kapan 2');
+    expect(state.activeSheet.name, 'Sheet 2');
     await state.deleteSheet(state.sheets.first.id);
     expect(state.sheets.length, 2);
-    expect(state.activeSheet.name, 'Kapan 2');
+    expect(state.activeSheet.name, 'Sheet 2');
 
     while (state.sheets.length > 1) {
       await state.deleteSheet(state.sheets.first.id);
@@ -187,11 +189,11 @@ void main() {
     await state.addToLot3(categoryId: cat.id, rowId: row.id, cts: 0.0, rs: 500.0);
     expect(state.history.isEmpty, isTrue);
 
-    // 3. Direct update supersedes older incremental +/- undo entries
+    // 3. Direct update & updateAccumulatedLotDirect supersede older incremental +/- undo entries
     await state.addToLot3(categoryId: cat.id, rowId: row.id, cts: 5.0, rs: 100.0);
     final addEntry = state.history.first;
     expect(addEntry.canUndo, isTrue);
-    await state.updateDirectLot(
+    await state.updateAccumulatedLotDirect(
       categoryId: cat.id,
       rowId: row.id,
       lotIndex: 3,

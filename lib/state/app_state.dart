@@ -355,6 +355,7 @@ class AppState extends ChangeNotifier {
     final oldRs = row.lot4.rs;
     final oldAmt = row.lot4.amt;
     final removedAmt = cts * rs;
+    if (!removedAmt.isFinite) return;
     row.lot4.cts -= cts;
     row.lot4.amt -= removedAmt;
     row.lot4.rs = row.lot4.effectiveRs;
@@ -393,6 +394,7 @@ class AppState extends ChangeNotifier {
     required double cts,
     required double rs,
   }) async {
+    if (!cts.isFinite || !rs.isFinite) return;
     final cat = _findCategory(categoryId);
     if (cat == null) return;
     final row = _findRow(cat, rowId);
@@ -402,9 +404,22 @@ class AppState extends ChangeNotifier {
     final oldCts = lot.cts;
     final oldRs = lot.rs;
     final oldAmt = lot.amt;
+    final newAmt = cts * rs;
+    if (!newAmt.isFinite) return;
     lot.cts = cts;
     lot.rs = rs;
-    lot.amt = cts * rs;
+    lot.amt = newAmt;
+
+    // Supersede earlier incremental +/- deltas for this cell so Undo cannot
+    // subtract stale deltas from the manually edited value.
+    for (final h in activeSheet.history) {
+      if (!h.isUndone &&
+          h.rowId == row.id &&
+          h.lotIndex == lotIndex &&
+          (h.action == HistoryAction.add || h.action == HistoryAction.remove)) {
+        h.isUndone = true;
+      }
+    }
 
     _addHistory(
       HistoryEntry(
@@ -663,11 +678,13 @@ class AppState extends ChangeNotifier {
       lot.cts = entry.oldCts!;
       lot.rs = entry.oldRs!;
       lot.amt = entry.oldAmt!;
-      // Mark any newer incremental deltas for this cell as undone so they
-      // cannot subtract stale deltas after reverting to an older snapshot.
-      for (final h in activeSheet.history) {
-        if (h.id != entry.id &&
-            !h.isUndone &&
+      // Mark only NEWER entries for this cell (index < entryIdx, since history is newest-first)
+      // as undone so older snapshots remain undoable in sequence.
+      final entryIdx = activeSheet.history.indexWhere((h) => h.id == entry.id);
+      final upper = entryIdx == -1 ? 0 : entryIdx;
+      for (int i = 0; i < upper; i++) {
+        final h = activeSheet.history[i];
+        if (!h.isUndone &&
             h.rowId == entry.rowId &&
             h.lotIndex == entry.lotIndex) {
           h.isUndone = true;

@@ -388,7 +388,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     color: Colors.red,
                                     fontWeight: FontWeight.w600)),
                             subtitle: Text(
-                                'Keeps the 3 default tables (-2, -6.5, +6.5-9)',
+                                'Clears all entries and keeps the default blank tables',
                                 style: TextStyle(fontSize: fs - 2)),
                             onTap: () async {
                               final ok = await showDialog<bool>(
@@ -415,6 +415,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               );
                               if (ok == true) {
                                 await state.resetToBlank();
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                        content:
+                                            Text('All entries reset to 0')),
+                                  );
+                                }
                               }
                             },
                           ),
