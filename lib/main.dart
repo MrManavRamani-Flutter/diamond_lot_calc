@@ -12,6 +12,7 @@ import 'screens/spreadsheet_screen.dart';
 import 'services/excel_service.dart';
 import 'state/app_state.dart';
 import 'utils/formatters.dart';
+import 'widgets/text_prompt_dialog.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -224,33 +225,12 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Future<void> _createSheetDialog() async {
-    final ctrl = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('New Sheet / Kapan'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Sheet Name (e.g. Kapan 101)',
-            border: OutlineInputBorder(),
-          ),
-          onSubmitted: (v) => Navigator.of(ctx).pop(v),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
-            child: const Text('Create'),
-          ),
-        ],
-      ),
+    final name = await TextPromptDialog.show(
+      context,
+      title: 'New Sheet / Kapan',
+      labelText: 'Sheet Name (e.g. Kapan 101)',
+      confirmLabel: 'Create',
     );
-    ctrl.dispose();
     if (name != null && name.trim().isNotEmpty) {
       await widget.appState.createSheet(name);
       if (mounted) {
@@ -263,30 +243,11 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Future<void> _renameSheetDialog(SavedLotSheet sheet) async {
-    final ctrl = TextEditingController(text: sheet.name);
-    final name = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Rename Sheet'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(border: OutlineInputBorder()),
-          onSubmitted: (v) => Navigator.of(ctx).pop(v),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+    final name = await TextPromptDialog.show(
+      context,
+      title: 'Rename Sheet',
+      initialValue: sheet.name,
     );
-    ctrl.dispose();
     if (name != null && name.trim().isNotEmpty) {
       await widget.appState.renameSheet(sheet.id, name);
     }

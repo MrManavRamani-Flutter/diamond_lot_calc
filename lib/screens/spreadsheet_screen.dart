@@ -8,6 +8,7 @@ import '../utils/formatters.dart';
 import '../widgets/action_lot_cell.dart';
 import '../widgets/edit_lot_dialog.dart';
 import '../widgets/lot_action_dialog.dart';
+import '../widgets/text_prompt_dialog.dart';
 
 class _LotColumnMetrics {
   final double ctsW;
@@ -329,30 +330,11 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
   }
 
   Future<void> _renameCategoryDialog(SizeCategory cat) async {
-    final ctrl = TextEditingController(text: cat.name);
-    final newName = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Rename Size Category'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(border: OutlineInputBorder()),
-          onSubmitted: (v) => Navigator.of(ctx).pop(v),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+    final newName = await TextPromptDialog.show(
+      context,
+      title: 'Rename Size Category',
+      initialValue: cat.name,
     );
-    ctrl.dispose();
     if (newName != null && newName.trim().isNotEmpty) {
       await widget.appState.renameCategory(cat.id, newName);
     }
@@ -385,33 +367,12 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
   }
 
   Future<void> _addCategoryDialog() async {
-    final ctrl = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add Size Category'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Size Name (e.g. +9, -11, +6.5-9)',
-            border: OutlineInputBorder(),
-          ),
-          onSubmitted: (v) => Navigator.of(ctx).pop(v),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
-            child: const Text('Add'),
-          ),
-        ],
-      ),
+    final name = await TextPromptDialog.show(
+      context,
+      title: 'Add Size Category',
+      labelText: 'Size Name (e.g. +9, -11, +6.5-9)',
+      confirmLabel: 'Add',
     );
-    ctrl.dispose();
     if (name != null && name.trim().isNotEmpty) {
       await widget.appState.addCategory(name);
     }

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/lot_models.dart';
 import '../state/app_state.dart';
 import '../utils/formatters.dart';
+import '../widgets/text_prompt_dialog.dart';
 
 class SettingsScreen extends StatefulWidget {
   final AppState appState;
@@ -44,91 +45,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _editLotNamesDialog() async {
     final s = widget.appState.settings;
-    final c1 = TextEditingController(text: s.lot1Name);
-    final c2 = TextEditingController(text: s.lot2Name);
-    final c3 = TextEditingController(text: s.lot3Name);
-    final c4 = TextEditingController(text: s.lot4Name);
-
-    final saved = await showDialog<bool>(
+    final names = await showDialog<List<String>>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Rename Sub-Lot Headers'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                  controller: c1,
-                  decoration: const InputDecoration(labelText: 'Lot 1 Name')),
-              const SizedBox(height: 8),
-              TextField(
-                  controller: c2,
-                  decoration: const InputDecoration(labelText: 'Lot 2 Name')),
-              const SizedBox(height: 8),
-              TextField(
-                  controller: c3,
-                  decoration:
-                      const InputDecoration(labelText: 'Lot 3 (+ Add) Name')),
-              const SizedBox(height: 8),
-              TextField(
-                  controller: c4,
-                  decoration: const InputDecoration(
-                      labelText: 'Lot 4 (- Remove) Name')),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Save'),
-          ),
-        ],
+      builder: (_) => _LotNamesDialog(
+        lot1: s.lot1Name,
+        lot2: s.lot2Name,
+        lot3: s.lot3Name,
+        lot4: s.lot4Name,
       ),
     );
-
-    if (saved == true) {
-      s.lot1Name = c1.text.trim().isEmpty ? s.lot1Name : c1.text.trim();
-      s.lot2Name = c2.text.trim().isEmpty ? s.lot2Name : c2.text.trim();
-      s.lot3Name = c3.text.trim().isEmpty ? s.lot3Name : c3.text.trim();
-      s.lot4Name = c4.text.trim().isEmpty ? s.lot4Name : c4.text.trim();
+    if (names != null && names.length == 4) {
+      s.lot1Name = names[0].isEmpty ? s.lot1Name : names[0];
+      s.lot2Name = names[1].isEmpty ? s.lot2Name : names[1];
+      s.lot3Name = names[2].isEmpty ? s.lot3Name : names[2];
+      s.lot4Name = names[3].isEmpty ? s.lot4Name : names[3];
       await widget.appState.updateSettings(s);
     }
-
-    c1.dispose();
-    c2.dispose();
-    c3.dispose();
-    c4.dispose();
   }
 
   Future<void> _renameCategoryDialog(SizeCategory cat) async {
-    final ctrl = TextEditingController(text: cat.name);
-    final newName = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Rename Size Category'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(border: OutlineInputBorder()),
-          onSubmitted: (v) => Navigator.of(ctx).pop(v),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+    final newName = await TextPromptDialog.show(
+      context,
+      title: 'Rename Size Category',
+      initialValue: cat.name,
     );
-    ctrl.dispose();
     if (newName != null && newName.trim().isNotEmpty) {
       await widget.appState.renameCategory(cat.id, newName);
     }
@@ -136,34 +76,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _editUsdRateDialog() async {
     final s = widget.appState.settings;
-    final ctrl = TextEditingController(text: s.usdRate.toStringAsFixed(2));
-    final rateStr = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('USD Exchange Rate'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(
-            labelText: '1 USD = ? INR (₹)',
-            border: OutlineInputBorder(),
-          ),
-          onSubmitted: (v) => Navigator.of(ctx).pop(v),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+    final rateStr = await TextPromptDialog.show(
+      context,
+      title: 'USD Exchange Rate',
+      initialValue: s.usdRate.toStringAsFixed(2),
+      labelText: '1 USD = ? INR (₹)',
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
     );
-    ctrl.dispose();
     final parsed = double.tryParse((rateStr ?? '').trim());
     if (parsed != null && parsed > 0) {
       await widget.appState.setManualUsdRate(parsed);
@@ -612,6 +531,100 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _LotNamesDialog extends StatefulWidget {
+  final String lot1;
+  final String lot2;
+  final String lot3;
+  final String lot4;
+
+  const _LotNamesDialog({
+    required this.lot1,
+    required this.lot2,
+    required this.lot3,
+    required this.lot4,
+  });
+
+  @override
+  State<_LotNamesDialog> createState() => _LotNamesDialogState();
+}
+
+class _LotNamesDialogState extends State<_LotNamesDialog> {
+  late final TextEditingController _c1;
+  late final TextEditingController _c2;
+  late final TextEditingController _c3;
+  late final TextEditingController _c4;
+
+  @override
+  void initState() {
+    super.initState();
+    _c1 = TextEditingController(text: widget.lot1);
+    _c2 = TextEditingController(text: widget.lot2);
+    _c3 = TextEditingController(text: widget.lot3);
+    _c4 = TextEditingController(text: widget.lot4);
+  }
+
+  @override
+  void dispose() {
+    _c1.dispose();
+    _c2.dispose();
+    _c3.dispose();
+    _c4.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Rename Sub-Lot Headers'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+                controller: _c1,
+                decoration: const InputDecoration(labelText: 'Lot 1 Name')),
+            const SizedBox(height: 8),
+            TextField(
+                controller: _c2,
+                decoration: const InputDecoration(labelText: 'Lot 2 Name')),
+            const SizedBox(height: 8),
+            TextField(
+                controller: _c3,
+                decoration:
+                    const InputDecoration(labelText: 'Lot 3 (+ Add) Name')),
+            const SizedBox(height: 8),
+            TextField(
+                controller: _c4,
+                decoration:
+                    const InputDecoration(labelText: 'Lot 4 (- Remove) Name')),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            FocusManager.instance.primaryFocus?.unfocus();
+            Navigator.of(context).pop();
+          },
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            FocusManager.instance.primaryFocus?.unfocus();
+            Navigator.of(context).pop([
+              _c1.text.trim(),
+              _c2.text.trim(),
+              _c3.text.trim(),
+              _c4.text.trim(),
+            ]);
+          },
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }
