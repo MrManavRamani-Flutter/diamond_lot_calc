@@ -335,7 +335,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
         return Colors.blue.shade700;
       case HistoryAction.rowAdd:
       case HistoryAction.categoryAdd:
-      case HistoryAction.importExcel:
         return Colors.teal.shade700;
       case HistoryAction.rateChange:
         return Colors.indigo.shade700;
@@ -364,8 +363,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
       case HistoryAction.rowDelete:
       case HistoryAction.categoryDelete:
         return Icons.delete_outline;
-      case HistoryAction.importExcel:
-        return Icons.upload_file;
       case HistoryAction.rateChange:
         return Icons.currency_exchange;
       case HistoryAction.undo:
@@ -391,8 +388,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
         return 'SIZE -';
       case HistoryAction.categoryAdd:
         return 'SIZE +';
-      case HistoryAction.importExcel:
-        return 'IMPORT';
       case HistoryAction.rateChange:
         return 'RATE';
       case HistoryAction.undo:

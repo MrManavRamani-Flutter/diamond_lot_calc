@@ -1,5 +1,3 @@
-import 'dart:io';
-import 'dart:typed_data';
 import 'package:excel/excel.dart' as xl;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -126,27 +124,21 @@ void main() {
     expect(find.text('+6.5-9'), findsWidgets);
   });
 
-  test('Imports real S Thesiya 13 (1).xlsx and round-trips export -> re-import cleanly',
-      () async {
-    final file = File('S Thesiya 13 (1).xlsx');
-    expect(file.existsSync(), isTrue);
-
-    final rawBytes = await file.readAsBytes();
-    final parsed = ExcelService.parseExcelBytes(rawBytes);
-    expect(parsed.length, 3);
-    expect(parsed[0].name, '-2');
-    expect(parsed[1].name, '-6.5');
-    expect(parsed[2].name, '+6.5');
-
+  test('Exports single & multi-sheet .xlsx with formulas and offline PDF', () async {
     final state = AppState();
     await state.init();
-    await state.importCategories(parsed, 'S Thesiya 13 (1).xlsx');
 
-    expect(state.grandTotalCts, closeTo(771.73, 0.001));
-    expect(state.grandTotalAmt, closeTo(11145100.33, 0.01));
-    expect(state.grandAvgRs, closeTo(14441.709, 0.01));
+    final cat = state.categories.first;
+    final row = cat.rows.first;
+    await state.updateDirectLot(
+      categoryId: cat.id,
+      rowId: row.id,
+      lotIndex: 1,
+      cts: 10.5,
+      rs: 2000.0,
+    );
 
-    // Export with formulas & number formats
+    // Single-sheet export with formulas
     final exportedBytes = ExcelService.buildExcelBytes(state);
     final decoded = xl.Excel.decodeBytes(exportedBytes);
     expect(
@@ -154,20 +146,19 @@ void main() {
       isA<xl.FormulaCellValue>(),
     );
 
-    // Re-import exported file and verify 100% identical values
-    final reImported = ExcelService.parseExcelBytes(exportedBytes);
-    expect(reImported.length, 3);
-    final reCts = reImported.fold(0.0, (s, c) => s + c.totalCts);
-    final reAmt = reImported.fold(0.0, (s, c) => s + c.totalAmt);
-    expect(reCts, closeTo(771.73, 0.001));
-    expect(reAmt, closeTo(11145100.33, 0.01));
+    // Multi-sheet export creates one worksheet tab per selected sheet
+    await state.createSheet('Kapan 101');
+    final multiBytes =
+        ExcelService.buildExcelBytesForSheets(state.sheets, state.settings);
+    final multiDecoded = xl.Excel.decodeBytes(multiBytes);
+    expect(multiDecoded.tables.keys.length, 2);
 
     // Verify offline NotoSans PDF generation succeeds
     final pdfBytes = await ExcelService.buildPdfBytes(state);
     expect(pdfBytes.length, greaterThan(1000));
   });
 
-  test('Regression checks: deleteSheet reset, Undo safety, Excel <5 rows, -0.0 formatter', () async {
+  test('Regression checks: deleteSheet reset, Undo safety, -0.0 formatter', () async {
     SharedPreferences.setMockInitialValues({});
     final state = AppState();
     await state.init();
@@ -213,21 +204,5 @@ void main() {
     expect(AppFormatters.formatCts(-0.0, state.settings), '0.00');
     expect(AppFormatters.formatRate(-0.0, state.settings), '₹0');
     expect(AppFormatters.formatAmt(-0.0, state.settings), '₹0');
-
-    // 5. Excel import with < 5 rows must not throw ArgumentError
-    final tinyExcel = xl.Excel.createExcel();
-    final sh = tinyExcel['Sheet1'];
-    sh.cell(xl.CellIndex.indexByString('A1')).value = xl.TextCellValue('-2');
-    sh.cell(xl.CellIndex.indexByString('A2')).value = xl.TextCellValue('Sr');
-    sh.cell(xl.CellIndex.indexByString('B2')).value = xl.TextCellValue('Cts');
-    sh.cell(xl.CellIndex.indexByString('A3')).value = xl.IntCellValue(1);
-    sh.cell(xl.CellIndex.indexByString('B3')).value = xl.DoubleCellValue(2.5);
-    sh.cell(xl.CellIndex.indexByString('C3')).value = xl.DoubleCellValue(1000);
-    final tinyParsed = ExcelService.parseExcelBytes(
-      Uint8List.fromList(tinyExcel.encode()!),
-    );
-    expect(tinyParsed.length, 1);
-    expect(tinyParsed.first.rows.length, 1);
-    expect(tinyParsed.first.totalCts, closeTo(2.5, 0.001));
   });
 }

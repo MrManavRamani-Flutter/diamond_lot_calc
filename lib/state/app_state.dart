@@ -587,29 +587,6 @@ class AppState extends ChangeNotifier {
   Future<bool> undoHistoryEntry(HistoryEntry entry) async {
     if (!entry.canUndo) return false;
 
-    if (entry.action == HistoryAction.importExcel &&
-        entry.replacedCategoriesJson != null) {
-      activeSheet.categories = entry.replacedCategoriesJson!
-          .map((e) => SizeCategory.fromJson(e as Map<String, dynamic>))
-          .toList();
-      entry.isUndone = true;
-      _addHistory(
-        HistoryEntry(
-          id: _uid(),
-          timestamp: DateTime.now(),
-          categoryName: 'All',
-          lotLabel: 'Excel Import',
-          action: HistoryAction.undo,
-          cts: grandTotalCts,
-          amt: grandTotalAmt,
-          note: 'Restored previous sheet before import',
-        ),
-      );
-      notifyListeners();
-      await _saveAll();
-      return true;
-    }
-
     if (entry.action == HistoryAction.categoryDelete &&
         entry.deletedCategoryJson != null) {
       final restoredCat = SizeCategory.fromJson(entry.deletedCategoryJson!);
@@ -720,46 +697,6 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     await _saveAll();
     return true;
-  }
-
-  Future<void> importCategories(
-    List<SizeCategory> imported,
-    String fileName, {
-    bool asNewSheet = true,
-  }) async {
-    if (imported.isEmpty) return;
-    final cleanName = fileName.replaceAll(RegExp(r'\.xlsx$', caseSensitive: false), '');
-    List<dynamic>? prevSnapshot;
-    if (asNewSheet) {
-      _sheets.add(
-        SavedLotSheet(
-          id: 'sheet_${DateTime.now().microsecondsSinceEpoch}',
-          name: cleanName.isEmpty ? 'Imported Sheet' : cleanName,
-          categories: imported,
-        ),
-      );
-      _activeSheetIndex = _sheets.length - 1;
-    } else {
-      prevSnapshot =
-          activeSheet.categories.map((c) => c.toJson()).toList();
-      activeSheet.categories = imported;
-    }
-
-    _addHistory(
-      HistoryEntry(
-        id: _uid(),
-        timestamp: DateTime.now(),
-        categoryName: 'All',
-        lotLabel: 'Excel Import',
-        action: HistoryAction.importExcel,
-        cts: grandTotalCts,
-        amt: grandTotalAmt,
-        replacedCategoriesJson: prevSnapshot,
-        note: 'Imported "$fileName" (${imported.length} sizes)',
-      ),
-    );
-    notifyListeners();
-    await _saveAll();
   }
 
   Future<void> resetToBlank() async {
