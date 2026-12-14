@@ -525,27 +525,45 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
               ),
             ),
 
-            // 3. ALL Size Categories with visible Control Bar + Excel Grid
+            // 3. ALL Size Categories in unified Table Cards (Control Bar + Excel Grid combined)
             for (final cat in state.categories) ...[
               const SizedBox(height: 12),
-              _buildCategoryControlBar(cat, settings, theme),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: SizedBox(
-                  width: totalGridW,
-                  child: _buildCategoryExcelBlock(
-                    cat,
-                    settings,
-                    theme,
-                    fs,
-                    srW,
-                    delW,
-                    metrics.lot1,
-                    metrics.lot2,
-                    metrics.lot3,
-                    metrics.lot4,
-                    metrics.summary,
+              Container(
+                key: _keyForCategory(cat.id),
+                margin: const EdgeInsets.symmetric(horizontal: 8),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surface,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.45),
+                    width: 1.2,
                   ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildCategoryControlBar(cat, settings, theme),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: SizedBox(
+                        width: totalGridW,
+                        child: _buildCategoryExcelBlock(
+                          cat,
+                          settings,
+                          theme,
+                          fs,
+                          srW,
+                          delW,
+                          metrics.lot1,
+                          metrics.lot2,
+                          metrics.lot3,
+                          metrics.lot4,
+                          metrics.summary,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -570,14 +588,13 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     final canDelete = isExtra || widget.appState.categories.length > 3;
 
     return Container(
-      key: _keyForCategory(cat.id),
-      margin: const EdgeInsets.fromLTRB(8, 0, 8, 4),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
-        color: theme.colorScheme.primaryContainer.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: theme.colorScheme.primary.withValues(alpha: 0.3),
+        color: theme.colorScheme.primaryContainer.withValues(alpha: 0.45),
+        border: Border(
+          bottom: BorderSide(
+            color: theme.colorScheme.primary.withValues(alpha: 0.35),
+          ),
         ),
       ),
       child: Row(
