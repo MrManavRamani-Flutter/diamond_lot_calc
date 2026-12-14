@@ -90,7 +90,10 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter build macos --release
+      - name: Build macOS Release (unsigned for CI)
+        run: |
+          flutter build macos --release --config-only
+          xcodebuild -workspace macos/Runner.xcworkspace -scheme Runner -configuration Release CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" build -quiet
       - name: Package macOS App
         run: |
           ditto -c -k --sequesterRsrc --keepParent "build/macos/Build/Products/Release/Diamond Lot Calculator.app" "Diamond_Lot_Calc_macOS.zip"
