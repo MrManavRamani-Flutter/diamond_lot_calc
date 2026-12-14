@@ -5,14 +5,12 @@ import '../widgets/text_prompt_dialog.dart';
 
 class SettingsScreen extends StatefulWidget {
   final AppState appState;
-  final VoidCallback onImportExcel;
   final VoidCallback onExportExcel;
   final VoidCallback onPdfPreview;
 
   const SettingsScreen({
     super.key,
     required this.appState,
-    required this.onImportExcel,
     required this.onExportExcel,
     required this.onPdfPreview,
   });
@@ -354,19 +352,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     Card(
                       child: Column(
                         children: [
-                          ListTile(
-                            leading: Icon(Icons.upload_file_outlined,
-                                color: theme.colorScheme.primary),
-                            title: Text('Import Excel (.xlsx)',
-                                style: TextStyle(
-                                    fontSize: fs, fontWeight: FontWeight.w600)),
-                            subtitle: Text(
-                                'Load S Thesiya or exported .xlsx files',
-                                style: TextStyle(fontSize: fs - 2)),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: widget.onImportExcel,
-                          ),
-                          const Divider(height: 1),
                           ListTile(
                             leading: Icon(Icons.file_download_outlined,
                                 color: theme.colorScheme.primary),

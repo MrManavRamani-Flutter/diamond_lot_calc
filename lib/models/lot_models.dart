@@ -286,6 +286,20 @@ class SavedLotSheet {
 
   double get totalCts => categories.fold(0.0, (sum, c) => sum + c.totalCts);
   double get totalAmt => categories.fold(0.0, (sum, c) => sum + c.totalAmt);
+  int get entryCount {
+    int count = 0;
+    for (final c in categories) {
+      for (final r in c.rows) {
+        for (int li = 1; li <= 4; li++) {
+          final l = r.getLot(li);
+          if (l.cts.abs() > 1e-9 || l.rs.abs() > 1e-9 || l.amt.abs() > 1e-9) {
+            count++;
+          }
+        }
+      }
+    }
+    return count;
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,

@@ -12,6 +12,7 @@ class SheetsHomeScreen extends StatefulWidget {
   final ValueChanged<SavedLotSheet> onRenameSheet;
   final ValueChanged<SavedLotSheet> onDuplicateSheet;
   final ValueChanged<SavedLotSheet> onDeleteSheet;
+  final void Function(BuildContext anchorCtx, SavedLotSheet sheet) onShareSheet;
 
   const SheetsHomeScreen({
     super.key,
@@ -21,6 +22,7 @@ class SheetsHomeScreen extends StatefulWidget {
     required this.onRenameSheet,
     required this.onDuplicateSheet,
     required this.onDeleteSheet,
+    required this.onShareSheet,
   });
 
   @override
@@ -281,11 +283,23 @@ class _SheetsHomeScreenState extends State<SheetsHomeScreen> {
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
+                                  Builder(
+                                    builder: (btnCtx) => IconButton(
+                                      icon: const Icon(Icons.share_outlined,
+                                          size: 20),
+                                      tooltip: 'Share / Export Sheet',
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () =>
+                                          widget.onShareSheet(btnCtx, sheet),
+                                    ),
+                                  ),
                                   PopupMenuButton<String>(
                                     tooltip: 'Sheet Options',
                                     onSelected: (val) {
                                       if (val == 'open') {
                                         widget.onOpenSheet(idx);
+                                      } else if (val == 'share') {
+                                        widget.onShareSheet(ctx, sheet);
                                       } else if (val == 'rename') {
                                         widget.onRenameSheet(sheet);
                                       } else if (val == 'duplicate') {
@@ -298,6 +312,9 @@ class _SheetsHomeScreenState extends State<SheetsHomeScreen> {
                                       PopupMenuItem(
                                           value: 'open',
                                           child: Text('Open Sheet')),
+                                      PopupMenuItem(
+                                          value: 'share',
+                                          child: Text('Share / Export (.xlsx)')),
                                       PopupMenuItem(
                                           value: 'rename',
                                           child: Text('Rename')),
@@ -334,7 +351,7 @@ class _SheetsHomeScreenState extends State<SheetsHomeScreen> {
                                     ),
                                   ),
                                   Text(
-                                    '${sheet.categories.length} tables',
+                                    '${sheet.entryCount} entries • ${sheet.categories.length} tables',
                                     style: TextStyle(
                                       fontSize: fs - 2,
                                       color: theme.colorScheme.onSurfaceVariant,
@@ -429,3 +446,4 @@ class _MetaTag extends StatelessWidget {
     );
   }
 }
+

@@ -1,5 +1,3 @@
-import 'dart:io';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'models/lot_models.dart';
@@ -12,7 +10,6 @@ import 'screens/splash_screen.dart';
 import 'screens/spreadsheet_screen.dart';
 import 'services/excel_service.dart';
 import 'state/app_state.dart';
-import 'utils/formatters.dart';
 import 'widgets/text_prompt_dialog.dart';
 
 void main() {
@@ -96,14 +93,13 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _tabIndex = 0;
   bool _busy = false;
-  late bool _showSheetsHome;
   final FocusNode _shortcutFocusNode = FocusNode(debugLabel: 'HomeShortcuts');
 
   @override
   void initState() {
     super.initState();
-    // Single sheet -> open directly; multiple sheets -> show Sheets Home list.
-    _showSheetsHome = widget.appState.sheets.length > 1;
+    // Single sheet -> open Excel Sheet directly; multiple sheets -> open Saved Sheets section.
+    _tabIndex = widget.appState.sheets.length > 1 ? 1 : 0;
   }
 
   @override
@@ -112,13 +108,124 @@ class _HomeShellState extends State<HomeShell> {
     super.dispose();
   }
 
-  Future<void> _handleExcelExport([BuildContext? anchorContext]) async {
+  Future<List<SavedLotSheet>?> _selectSheetsToExportDialog() async {
+    final sheets = widget.appState.sheets;
+    final selectedIds = <String>{widget.appState.activeSheet.id};
+
+    return showDialog<List<SavedLotSheet>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) {
+          final allSelected = selectedIds.length == sheets.length;
+          return AlertDialog(
+            title: const Text('Select Sheets to Export'),
+            content: SizedBox(
+              width: 360,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '${selectedIds.length} of ${sheets.length} selected',
+                        style: Theme.of(ctx).textTheme.bodySmall,
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          setDlgState(() {
+                            if (allSelected) {
+                              selectedIds.clear();
+                            } else {
+                              selectedIds.addAll(sheets.map((s) => s.id));
+                            }
+                          });
+                        },
+                        child: Text(allSelected ? 'Clear All' : 'Select All'),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 1),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 280),
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: sheets.length,
+                      itemBuilder: (_, i) {
+                        final s = sheets[i];
+                        final checked = selectedIds.contains(s.id);
+                        return CheckboxListTile(
+                          value: checked,
+                          dense: true,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          title: Text(
+                            s.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text('${s.entryCount} entries'),
+                          onChanged: (v) {
+                            setDlgState(() {
+                              if (v == true) {
+                                selectedIds.add(s.id);
+                              } else {
+                                selectedIds.remove(s.id);
+                              }
+                            });
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton.icon(
+                onPressed: selectedIds.isEmpty
+                    ? null
+                    : () {
+                        final picked = sheets
+                            .where((s) => selectedIds.contains(s.id))
+                            .toList();
+                        Navigator.of(ctx).pop(picked);
+                      },
+                icon: const Icon(Icons.file_download_outlined, size: 18),
+                label: const Text('Export'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _handleExcelExport([
+    BuildContext? anchorContext,
+    List<SavedLotSheet>? explicitSheets,
+  ]) async {
     if (_busy) return;
+    List<SavedLotSheet> targets;
+    if (explicitSheets != null) {
+      targets = explicitSheets;
+    } else if (widget.appState.sheets.length <= 1) {
+      targets = [widget.appState.activeSheet];
+    } else {
+      final picked = await _selectSheetsToExportDialog();
+      if (picked == null || picked.isEmpty || !mounted) return;
+      targets = picked;
+    }
+
     setState(() => _busy = true);
     try {
-      final path = await ExcelService.exportExcel(
+      final path = await ExcelService.exportSheets(
         anchorContext ?? context,
-        widget.appState,
+        targets,
+        widget.appState.settings,
       );
       if (path != null && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -136,94 +243,6 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
-  Future<void> _handleExcelImport() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      final files = await FilePicker.pickFiles(
-        type: Platform.isIOS ? FileType.any : FileType.custom,
-        allowedExtensions: Platform.isIOS ? null : ['xlsx'],
-      );
-      if (files.isEmpty) return;
-      final file = files.first;
-      if (!file.name.toLowerCase().endsWith('.xlsx')) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Please select an .xlsx Excel file')),
-          );
-        }
-        return;
-      }
-      if (file.path == null) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Could not read the selected file')),
-          );
-        }
-        return;
-      }
-      final bytes = await File(file.path!).readAsBytes();
-      final parsed = ExcelService.parseExcelBytes(bytes);
-      if (parsed.isEmpty) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-                content: Text('No valid lot tables found in this .xlsx file')),
-          );
-        }
-        return;
-      }
-
-      if (!mounted) return;
-      final choice = await showDialog<String>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Import Excel Data'),
-          content: Text(
-            'Found ${parsed.length} size tables (${parsed.map((c) => c.name).join(', ')}) in "${file.name}".',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            OutlinedButton(
-              onPressed: () => Navigator.of(ctx).pop('replace'),
-              child: const Text('Replace Current'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop('new'),
-              child: const Text('Open as New Sheet'),
-            ),
-          ],
-        ),
-      );
-      if (choice == null) return;
-      await widget.appState.importCategories(
-        parsed,
-        file.name,
-        asNewSheet: choice == 'new',
-      );
-      if (mounted) {
-        setState(() {
-          _tabIndex = 0;
-          _showSheetsHome = false;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Imported "${file.name}" successfully!')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Import failed: $e')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   Future<void> _handlePdfPreview() async {
     if (!mounted) return;
     await Navigator.of(context).push(
@@ -233,11 +252,8 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  void _selectTab(int idx, {bool showHome = false}) {
-    setState(() {
-      _tabIndex = idx;
-      _showSheetsHome = showHome;
-    });
+  void _selectTab(int idx) {
+    setState(() => _tabIndex = idx);
     if (Navigator.of(context).canPop()) {
       Navigator.of(context).pop();
     }
@@ -246,10 +262,7 @@ class _HomeShellState extends State<HomeShell> {
   Future<void> _openSheetFromHome(int index) async {
     await widget.appState.switchSheet(index);
     if (mounted) {
-      setState(() {
-        _tabIndex = 0;
-        _showSheetsHome = false;
-      });
+      setState(() => _tabIndex = 0);
     }
   }
 
@@ -281,10 +294,7 @@ class _HomeShellState extends State<HomeShell> {
     if (name != null && name.trim().isNotEmpty) {
       await widget.appState.createSheet(name);
       if (mounted) {
-        setState(() {
-          _tabIndex = 0;
-          _showSheetsHome = false;
-        });
+        setState(() => _tabIndex = 0);
         if (Navigator.of(context).canPop()) {
           Navigator.of(context).pop();
         }
@@ -329,8 +339,8 @@ class _HomeShellState extends State<HomeShell> {
     );
     if (confirm == true) {
       await widget.appState.deleteSheet(sheet.id);
-      if (mounted && widget.appState.sheets.length <= 1) {
-        setState(() => _showSheetsHome = false);
+      if (mounted && widget.appState.sheets.length <= 1 && _tabIndex == 1) {
+        setState(() => _tabIndex = 0);
       }
     }
   }
@@ -338,43 +348,35 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final state = widget.appState;
-    final isShowingHome =
-        _tabIndex == 0 && _showSheetsHome && state.sheets.length > 1;
     final screens = [
-      isShowingHome
-          ? SheetsHomeScreen(
-              appState: state,
-              onOpenSheet: _openSheetFromHome,
-              onCreateSheet: _createSheetDialog,
-              onRenameSheet: _renameSheetDialog,
-              onDuplicateSheet: (s) async {
-                await state.duplicateSheet(s.id);
-                if (mounted) {
-                  setState(() {
-                    _tabIndex = 0;
-                    _showSheetsHome = false;
-                  });
-                }
-              },
-              onDeleteSheet: _deleteSheetDialog,
-            )
-          : SpreadsheetScreen(appState: state),
+      SpreadsheetScreen(appState: state),
+      SheetsHomeScreen(
+        appState: state,
+        onOpenSheet: _openSheetFromHome,
+        onCreateSheet: _createSheetDialog,
+        onRenameSheet: _renameSheetDialog,
+        onDuplicateSheet: (s) async {
+          await state.duplicateSheet(s.id);
+          if (mounted) setState(() => _tabIndex = 0);
+        },
+        onDeleteSheet: _deleteSheetDialog,
+        onShareSheet: (btnCtx, sheet) =>
+            _handleExcelExport(btnCtx, [sheet]),
+      ),
       AnalyticsScreen(appState: state),
       HistoryScreen(appState: state),
       SettingsScreen(
         appState: state,
-        onImportExcel: _handleExcelImport,
         onExportExcel: () => _handleExcelExport(),
         onPdfPreview: _handlePdfPreview,
       ),
     ];
 
     final titles = [
-      isShowingHome
-          ? 'Saved Sheets (${state.sheets.length})'
-          : (state.activeSheet.name == 'Main Sheet'
-              ? 'Diamond Lot Calculator'
-              : state.activeSheet.name),
+      state.activeSheet.name == 'Main Sheet'
+          ? 'Diamond Lot Calculator'
+          : state.activeSheet.name,
+      'Saved Sheets (${state.sheets.length})',
       'Progress & Charts',
       'History Log',
       'Settings',
@@ -399,11 +401,11 @@ class _HomeShellState extends State<HomeShell> {
       appBar: AppBar(
         title: Text(titles[_tabIndex]),
         actions: [
-          if (_tabIndex == 0 && !_showSheetsHome && state.sheets.length > 1)
+          if (_tabIndex == 0 && state.sheets.length > 1)
             IconButton(
-              icon: const Icon(Icons.folder_open_outlined),
-              tooltip: 'All Sheets',
-              onPressed: () => setState(() => _showSheetsHome = true),
+              icon: const Icon(Icons.folder_copy_outlined),
+              tooltip: 'Saved Sheets',
+              onPressed: () => setState(() => _tabIndex = 1),
             ),
           if (_busy)
             const Padding(
@@ -415,11 +417,6 @@ class _HomeShellState extends State<HomeShell> {
               ),
             )
           else ...[
-            IconButton(
-              icon: const Icon(Icons.upload_file_outlined),
-              tooltip: 'Import Excel (.xlsx)',
-              onPressed: _handleExcelImport,
-            ),
             Builder(
               builder: (btnCtx) => IconButton(
                 icon: const Icon(Icons.file_download_outlined),
@@ -512,158 +509,83 @@ class _HomeShellState extends State<HomeShell> {
                 ),
               ),
               const SizedBox(height: 6),
-              if (state.sheets.length > 1)
-                ListTile(
-                  leading: const Icon(Icons.folder_copy_outlined),
-                  title: const Text('All Sheets (Home)'),
-                  selected: _tabIndex == 0 && _showSheetsHome,
-                  onTap: () => _selectTab(0, showHome: true),
-                ),
-              ListTile(
-                leading: const Icon(Icons.table_view),
-                title: const Text('Excel Sheet'),
-                selected: _tabIndex == 0 && !_showSheetsHome,
-                onTap: () => _selectTab(0, showHome: false),
-              ),
-              ListTile(
-                leading: const Icon(Icons.bar_chart_rounded),
-                title: const Text('Progress & Charts'),
-                selected: _tabIndex == 1,
-                onTap: () => _selectTab(1),
-              ),
-              ListTile(
-                leading: const Icon(Icons.history),
-                title: const Text('History Log'),
-                trailing: state.history.isEmpty
-                    ? null
-                    : CircleAvatar(
+              Expanded(
+                child: ListView(
+                  padding: EdgeInsets.zero,
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.table_view),
+                      title: const Text('Excel Sheet'),
+                      selected: _tabIndex == 0,
+                      onTap: () => _selectTab(0),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.folder_copy_outlined),
+                      title: const Text('Saved Sheets'),
+                      trailing: CircleAvatar(
                         radius: 12,
                         child: Text(
-                          '${state.history.length}',
+                          '${state.sheets.length}',
                           style: const TextStyle(fontSize: 11),
                         ),
                       ),
-                selected: _tabIndex == 2,
-                onTap: () => _selectTab(2),
-              ),
-              ListTile(
-                leading: const Icon(Icons.settings),
-                title: const Text('Settings'),
-                selected: _tabIndex == 3,
-                onTap: () => _selectTab(3),
-              ),
-              ListTile(
-                leading: const Icon(Icons.upload_file_outlined),
-                title: const Text('Import Excel (.xlsx)'),
-                onTap: () {
-                  Navigator.of(context).pop();
-                  _handleExcelImport();
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.file_download_outlined),
-                title: const Text('Export Excel (.xlsx)'),
-                onTap: () {
-                  Navigator.of(context).pop();
-                  _handleExcelExport();
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.picture_as_pdf_outlined),
-                title: const Text('PDF Preview & Share'),
-                onTap: () {
-                  Navigator.of(context).pop();
-                  _handlePdfPreview();
-                },
-              ),
-              const Divider(),
-              Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Saved Sheets (${state.sheets.length})',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: theme.hintColor,
-                      ),
+                      selected: _tabIndex == 1,
+                      onTap: () => _selectTab(1),
                     ),
-                    TextButton.icon(
-                      onPressed: _createSheetDialog,
-                      icon: const Icon(Icons.add, size: 16),
-                      label: const Text('New Sheet'),
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                      ),
+                    ListTile(
+                      leading: const Icon(Icons.bar_chart_rounded),
+                      title: const Text('Progress & Charts'),
+                      selected: _tabIndex == 2,
+                      onTap: () => _selectTab(2),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.history),
+                      title: const Text('History Log'),
+                      trailing: state.history.isEmpty
+                          ? null
+                          : CircleAvatar(
+                              radius: 12,
+                              child: Text(
+                                '${state.history.length}',
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                            ),
+                      selected: _tabIndex == 3,
+                      onTap: () => _selectTab(3),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.settings),
+                      title: const Text('Settings'),
+                      selected: _tabIndex == 4,
+                      onTap: () => _selectTab(4),
+                    ),
+                    const Divider(),
+                    ListTile(
+                      leading: const Icon(Icons.add_box_outlined),
+                      title: const Text('New Sheet / Kapan'),
+                      onTap: _createSheetDialog,
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.file_download_outlined),
+                      title: const Text('Export Excel (.xlsx)'),
+                      onTap: () {
+                        if (Navigator.of(context).canPop()) {
+                          Navigator.of(context).pop();
+                        }
+                        _handleExcelExport();
+                      },
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.picture_as_pdf_outlined),
+                      title: const Text('PDF Preview & Share'),
+                      onTap: () {
+                        if (Navigator.of(context).canPop()) {
+                          Navigator.of(context).pop();
+                        }
+                        _handlePdfPreview();
+                      },
                     ),
                   ],
-                ),
-              ),
-              Expanded(
-                child: ListView.builder(
-                  itemCount: state.sheets.length,
-                  itemBuilder: (ctx, i) {
-                    final s = state.sheets[i];
-                    final isCurrent = i == state.activeSheetIndex;
-                    final cts = s.categories
-                        .fold(0.0, (sum, c) => sum + c.totalCts);
-                    return ListTile(
-                      dense: true,
-                      leading: Icon(
-                        isCurrent
-                            ? Icons.description
-                            : Icons.description_outlined,
-                        color: isCurrent ? theme.colorScheme.primary : null,
-                      ),
-                      title: Text(
-                        s.name,
-                        style: TextStyle(
-                          fontWeight:
-                              isCurrent ? FontWeight.bold : FontWeight.normal,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        '${AppFormatters.formatCts(cts, state.settings)} Cts',
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                      selected: isCurrent,
-                        onTap: () async {
-                          await state.switchSheet(i);
-                          if (mounted) _selectTab(0, showHome: false);
-                        },
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: const Icon(Icons.copy_all_outlined, size: 16),
-                              tooltip: 'Duplicate Sheet',
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () async {
-                                await state.duplicateSheet(s.id);
-                                if (mounted) _selectTab(0, showHome: false);
-                              },
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.edit_outlined, size: 16),
-                              tooltip: 'Rename Sheet',
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () => _renameSheetDialog(s),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.delete_outline,
-                                  size: 16, color: Colors.red),
-                              tooltip: 'Delete Sheet',
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () => _deleteSheetDialog(s),
-                            ),
-                          ],
-                        ),
-                    );
-                  },
                 ),
               ),
             ],
@@ -691,6 +613,14 @@ class _HomeShellState extends State<HomeShell> {
                     icon: Icon(Icons.table_view_outlined),
                     selectedIcon: Icon(Icons.table_view),
                     label: Text('Sheet'),
+                  ),
+                  NavigationRailDestination(
+                    icon: Badge(
+                      label: Text('${state.sheets.length}'),
+                      child: const Icon(Icons.folder_copy_outlined),
+                    ),
+                    selectedIcon: const Icon(Icons.folder_copy),
+                    label: const Text('Sheets'),
                   ),
                   const NavigationRailDestination(
                     icon: Icon(Icons.bar_chart_outlined),

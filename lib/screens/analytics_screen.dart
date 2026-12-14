@@ -183,7 +183,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     }
 
     final buckets = _buildBuckets(state);
-    final latest = buckets.isNotEmpty ? buckets.last : null;
+    final hasChartData = buckets
+        .any((b) => b.netCts.abs() > 1e-9 || b.netAmt.abs() > 1e-9);
+    final latest = (hasChartData && buckets.isNotEmpty) ? buckets.last : null;
     final grandCts = state.grandTotalCts;
 
     return ListView(
@@ -303,21 +305,60 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                   ],
                 ),
                 const SizedBox(height: 14),
-                SizedBox(
-                  height: 200,
-                  width: double.infinity,
-                  child: CustomPaint(
-                    painter: _ProgressBarChartPainter(
-                      buckets: buckets,
-                      showAmount: _showAmount,
-                      settings: settings,
-                      textColor:
-                          theme.textTheme.bodyMedium?.color ?? Colors.black87,
-                      gridColor: theme.dividerColor,
-                      colorForTrend: _trendColor,
+                if (!hasChartData)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 28),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerHighest
+                          .withValues(alpha: 0.35),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: theme.dividerColor),
+                    ),
+                    child: Column(
+                      children: [
+                        Icon(
+                          Icons.bar_chart_rounded,
+                          size: 40,
+                          color: theme.hintColor,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'No Progress Data Yet',
+                          style: TextStyle(
+                            fontSize: fs,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Add or update lot entries in your Excel Sheet to track Daily, Weekly, Monthly, and Yearly progress.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: (fs - 2).clamp(11.0, 15.0),
+                            color: theme.hintColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  SizedBox(
+                    height: 200,
+                    width: double.infinity,
+                    child: CustomPaint(
+                      painter: _ProgressBarChartPainter(
+                        buckets: buckets,
+                        showAmount: _showAmount,
+                        settings: settings,
+                        textColor:
+                            theme.textTheme.bodyMedium?.color ?? Colors.black87,
+                        gridColor: theme.dividerColor,
+                        colorForTrend: _trendColor,
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           ),

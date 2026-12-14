@@ -181,12 +181,66 @@ class ExcelService {
     return result;
   }
 
-  /// Generates .xlsx bytes with REAL Excel formulas & number formats (round-trip compatible).
+  /// Generates .xlsx bytes for the active sheet (round-trip compatible).
   static Uint8List buildExcelBytes(AppState state) {
+    return buildExcelBytesForSheets(
+      [state.activeSheet],
+      state.settings,
+      singleSheetName: 'Sheet1',
+    );
+  }
+
+  static String _uniqueTabName(String raw, Set<String> used) {
+    var base = raw.replaceAll(RegExp(r'[\\/*?:\[\]]'), '_').trim();
+    if (base.isEmpty) base = 'Sheet';
+    if (base.length > 31) base = base.substring(0, 31);
+    var candidate = base;
+    int n = 2;
+    while (used.contains(candidate.toLowerCase())) {
+      final suffix = ' ($n)';
+      final maxBase = 31 - suffix.length;
+      candidate =
+          '${base.length > maxBase ? base.substring(0, maxBase) : base}$suffix';
+      n++;
+    }
+    used.add(candidate.toLowerCase());
+    return candidate;
+  }
+
+  /// Generates .xlsx bytes for one or more [SavedLotSheet]s (each as its own worksheet tab).
+  static Uint8List buildExcelBytesForSheets(
+    List<SavedLotSheet> targetSheets,
+    AppSettings settings, {
+    String? singleSheetName,
+  }) {
     final excel = xl.Excel.createExcel();
-    final sheet = excel['Sheet1'];
-    final categories = state.categories;
-    final settings = state.settings;
+    final usedNames = <String>{};
+
+    for (int i = 0; i < targetSheets.length; i++) {
+      final lotSheet = targetSheets[i];
+      final tabName = (targetSheets.length == 1 && singleSheetName != null)
+          ? singleSheetName
+          : _uniqueTabName(lotSheet.name, usedNames);
+      final sheet = excel[tabName];
+      _populateExcelSheet(sheet, lotSheet.categories, settings);
+    }
+
+    if (targetSheets.length > 1 ||
+        (targetSheets.length == 1 &&
+            singleSheetName == null &&
+            !usedNames.contains('sheet1'))) {
+      excel.delete('Sheet1');
+    }
+
+    final bytes = excel.encode();
+    return Uint8List.fromList(bytes ?? []);
+  }
+
+  static void _populateExcelSheet(
+    xl.Sheet sheet,
+    List<SizeCategory> categories,
+    AppSettings settings,
+  ) {
 
     int maxRows = 10;
     for (final c in categories) {
@@ -474,25 +528,30 @@ class ExcelService {
         ? const xl.DoubleCellValue(0)
         : xl.FormulaCellValue('SUM(I$firstSumRow1:I$lastSumRow1)');
     gPct.cellStyle = totPctStyle;
-
-    final bytes = excel.encode();
-    return Uint8List.fromList(bytes ?? []);
   }
 
-  /// Cross-platform Excel Export: Save dialog on macOS/Windows, Share sheet on iOS/Android.
-  static Future<String?> exportExcel(
+  /// Cross-platform Excel Export for one or more selected sheets.
+  static Future<String?> exportSheets(
     BuildContext context,
-    AppState state,
+    List<SavedLotSheet> sheets,
+    AppSettings settings,
   ) async {
+    if (sheets.isEmpty) return null;
     final box = context.findRenderObject() as RenderBox?;
     final origin = box != null
         ? (box.localToGlobal(Offset.zero) & box.size)
         : const Rect.fromLTWH(0, 0, 100, 100);
 
-    final bytes = buildExcelBytes(state);
-    final safeName = state.activeSheet.name
-        .replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_');
-    final fileName = '${safeName}_Lot_Calc.xlsx';
+    final bytes = buildExcelBytesForSheets(
+      sheets,
+      settings,
+      singleSheetName: sheets.length == 1 ? 'Sheet1' : null,
+    );
+    final rawName = sheets.length == 1
+        ? '${sheets.first.name}_Lot_Calc'
+        : 'Diamond_Lots_${sheets.length}_Sheets';
+    final safeName = rawName.replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_');
+    final fileName = '$safeName.xlsx';
 
     if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
       final savedUri = await FilePicker.saveFile(
@@ -508,19 +567,29 @@ class ExcelService {
       return savedPath;
     }
 
-    // Mobile (iOS / Android): write to docs and open native Share sheet
-    final dir = await getApplicationDocumentsDirectory();
+    // Mobile (iOS / Android): write to temp dir and open native Share sheet
+    final dir = await getTemporaryDirectory();
     final filePath = '${dir.path}/$fileName';
     await File(filePath).writeAsBytes(bytes, flush: true);
 
     await SharePlus.instance.share(
       ShareParams(
         files: [XFile(filePath)],
-        subject: 'Diamond Lot Calculation (.xlsx)',
+        subject: sheets.length == 1
+            ? '${sheets.first.name} (.xlsx)'
+            : 'Diamond Lot Calculations (${sheets.length} Sheets)',
         sharePositionOrigin: origin,
       ),
     );
     return filePath;
+  }
+
+  /// Cross-platform Excel Export for the active sheet.
+  static Future<String?> exportExcel(
+    BuildContext context,
+    AppState state,
+  ) async {
+    return exportSheets(context, [state.activeSheet], state.settings);
   }
 
   /// Builds PDF bytes using bundled NotoSans TTF fonts so ₹ and all symbols render offline.
