@@ -322,7 +322,12 @@ class _HomeShellState extends State<HomeShell> {
     final screens = [
       SpreadsheetScreen(appState: state),
       HistoryScreen(appState: state),
-      SettingsScreen(appState: state),
+      SettingsScreen(
+        appState: state,
+        onImportExcel: _handleExcelImport,
+        onExportExcel: _handleExcelExport,
+        onPdfPreview: _handlePdfPreview,
+      ),
     ];
 
     final titles = [

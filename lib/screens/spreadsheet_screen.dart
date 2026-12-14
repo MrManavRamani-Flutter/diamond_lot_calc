@@ -171,7 +171,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
     final sCtsW = math.max(56.0 * _zoomScale, _measureText(maxSCts, valStyle) + 8);
     final sAvgW = math.max(66.0 * _zoomScale, _measureText(maxSAvg, valStyle) + 8);
     final sAmtW = math.max(88.0 * _zoomScale, _measureText(maxSAmt, valStyle) + 10);
-    final sPctW = 38.0 * _zoomScale;
+    final sPctW = math.max(54.0 * _zoomScale, _measureText('100.00%', rateStyle) + 10);
     final sTotalW =
         sCtsW + sAvgW + sAmtW + sPctW + (gap * 3) + (18.0 * _zoomScale) + 2.0;
 
@@ -1315,7 +1315,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
                   SizedBox(
                     width: mSum.pctW,
                     child: Text(
-                      '${(rowShare * 100).toStringAsFixed(0)}%',
+                      AppFormatters.formatPercent(rowShare),
                       textAlign: TextAlign.right,
                       softWrap: false,
                       style: TextStyle(fontSize: fs - (2 * _zoomScale)),
@@ -1462,6 +1462,18 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
                     textAlign: TextAlign.right,
                     softWrap: false,
                     style: TextStyle(fontSize: sfs, fontWeight: FontWeight.bold),
+                  ),
+                ),
+                SizedBox(width: gap),
+                SizedBox(
+                  width: mSum.pctW,
+                  child: Text(
+                    cat.totalCts == 0.0 ? '0.00%' : '100.00%',
+                    textAlign: TextAlign.right,
+                    softWrap: false,
+                    style: TextStyle(
+                        fontSize: sfs - (1 * _zoomScale),
+                        fontWeight: FontWeight.bold),
                   ),
                 ),
               ],
