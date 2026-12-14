@@ -93,10 +93,12 @@ jobs:
       - name: Build macOS Release (unsigned for CI)
         run: |
           flutter build macos --release --config-only
-          xcodebuild -workspace macos/Runner.xcworkspace -scheme Runner -configuration Release CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" build -quiet
+          xcodebuild -workspace macos/Runner.xcworkspace -scheme Runner -configuration Release -derivedDataPath build/macos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" build -quiet
       - name: Package macOS App
         run: |
-          ditto -c -k --sequesterRsrc --keepParent "build/macos/Build/Products/Release/Diamond Lot Calculator.app" "Diamond_Lot_Calc_macOS.zip"
+          APP_PATH=$(find build/macos/Build/Products/Release -maxdepth 1 -name "*.app" | head -n 1)
+          test -n "$APP_PATH"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "Diamond_Lot_Calc_macOS.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: Diamond_Lot_Calc_macOS

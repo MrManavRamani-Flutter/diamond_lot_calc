@@ -40,3 +40,11 @@ Run after changes:
 ```bash
 flutter analyze && flutter test
 ```
+
+## 7. CI / GitHub Actions & iOS Device Notes
+- **macOS CI `xcodebuild` output path:** Always pass `-derivedDataPath build/macos` when invoking `xcodebuild` directly in `.github/workflows/build_all_platforms.yml` and locate the `.app` with `find build/macos/Build/Products/Release -maxdepth 1 -name "*.app"`, otherwise `ditto` fails with `Cannot get the real path`.
+- **GitHub Pages 404 on root URL:** Keep `docs/index.html` present alongside `docs/diamond_lot_calc_policy/index.html`.
+- **iOS "Unable to Verify App":** Physical iPhones require trusting the developer profile in **Settings → General → VPN & Device Management** with an active connection to `ppq.apple.com` (switch from restricted Wi-Fi/VPN to Mobile Data if needed).
+- **Xcode Debug LLDB logs:** `FlutterView implements focusItemsInRect`, `UIKBDynamicRenderFactory`, `TUIPredictionViewCell`, `cannot add handler to 0 from 0`, and `LSDReadService -54` are harmless Apple iOS system/debugger logs, not app crashes.
+
+
