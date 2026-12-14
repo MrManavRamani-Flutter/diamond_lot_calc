@@ -163,5 +163,12 @@ void main() {
     // Verify offline NotoSans PDF generation succeeds
     final pdfBytes = await ExcelService.buildPdfBytes(state);
     expect(pdfBytes.length, greaterThan(1000));
+
+    // Verify currency conversion INR -> USD -> INR accuracy
+    final beforeAmt = state.grandTotalAmt;
+    await state.convertAllRates(1.0 / 85.0);
+    expect(state.grandTotalAmt, closeTo(beforeAmt / 85.0, 0.01));
+    await state.convertAllRates(85.0);
+    expect(state.grandTotalAmt, closeTo(beforeAmt, 0.1));
   });
 }

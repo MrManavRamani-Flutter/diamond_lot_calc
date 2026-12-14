@@ -308,6 +308,7 @@ enum AppThemePreset {
 
 class AppSettings {
   String currencyCode; // 'INR' or 'USD'
+  double usdRate; // 1 USD = X INR
   int ctsDecimals; // 2 or 3
   int rateDecimals; // 0 or 2
   double fontSize; // 12.0 to 20.0
@@ -320,6 +321,7 @@ class AppSettings {
 
   AppSettings({
     this.currencyCode = 'INR',
+    this.usdRate = 85.0,
     this.ctsDecimals = 2,
     this.rateDecimals = 0,
     this.fontSize = 14.0,
@@ -350,6 +352,7 @@ class AppSettings {
 
   Map<String, dynamic> toJson() => {
         'currencyCode': currencyCode,
+        'usdRate': usdRate,
         'ctsDecimals': ctsDecimals,
         'rateDecimals': rateDecimals,
         'fontSize': fontSize,
@@ -363,6 +366,8 @@ class AppSettings {
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
         currencyCode: (json['currencyCode'] as String?) ?? 'INR',
+        usdRate: ((json['usdRate'] as num?)?.toDouble() ?? 85.0)
+            .clamp(1.0, 10000.0),
         ctsDecimals: (json['ctsDecimals'] as int?) ?? 2,
         rateDecimals: (json['rateDecimals'] as int?) ?? 0,
         fontSize: ((json['fontSize'] as num?)?.toDouble() ?? 14.0).clamp(12.0, 20.0),

@@ -531,6 +531,24 @@ class AppState extends ChangeNotifier {
     await _saveAll();
   }
 
+  /// Multiplies/divides all sheet rates & amounts when converting between INR and USD.
+  Future<void> convertAllRates(double factor) async {
+    if (factor <= 0 || factor == 1.0) return;
+    for (final sheet in _sheets) {
+      for (final cat in sheet.categories) {
+        for (final row in cat.rows) {
+          for (int li = 1; li <= 4; li++) {
+            final lot = row.getLot(li);
+            lot.rs = lot.rs * factor;
+            lot.amt = lot.amt * factor;
+          }
+        }
+      }
+    }
+    notifyListeners();
+    await _saveAll();
+  }
+
   Future<void> clearHistory() async {
     activeSheet.history.clear();
     notifyListeners();

@@ -113,6 +113,89 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _editUsdRateDialog() async {
+    final s = widget.appState.settings;
+    final ctrl = TextEditingController(text: s.usdRate.toStringAsFixed(2));
+    final rateStr = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('USD Exchange Rate'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(
+            labelText: '1 USD = ? INR (₹)',
+            border: OutlineInputBorder(),
+          ),
+          onSubmitted: (v) => Navigator.of(ctx).pop(v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    final parsed = double.tryParse((rateStr ?? '').trim());
+    if (parsed != null && parsed > 0) {
+      s.usdRate = parsed;
+      await widget.appState.updateSettings(s);
+    }
+  }
+
+  Future<void> _switchCurrency(String nextCode) async {
+    final state = widget.appState;
+    final s = state.settings;
+    if (s.currencyCode == nextCode) return;
+
+    final hasData = state.sheets.any((sh) =>
+        sh.categories.any((c) => c.totalAmt != 0.0 || c.totalCts != 0.0));
+
+    String? choice = 'symbol';
+    if (hasData) {
+      choice = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Switch to $nextCode?'),
+          content: Text(
+            nextCode == 'USD'
+                ? 'Convert all existing ₹ amounts to \$ using 1 USD = ₹${s.usdRate.toStringAsFixed(2)}?'
+                : 'Convert all existing \$ amounts to ₹ using 1 USD = ₹${s.usdRate.toStringAsFixed(2)}?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            OutlinedButton(
+              onPressed: () => Navigator.of(ctx).pop('symbol'),
+              child: const Text('Symbol Only'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop('convert'),
+              child: const Text('Convert Values'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (choice == null) return;
+    if (choice == 'convert') {
+      final factor = nextCode == 'USD' ? (1.0 / s.usdRate) : s.usdRate;
+      await state.convertAllRates(factor);
+    }
+    s.currencyCode = nextCode;
+    await state.updateSettings(s);
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = widget.appState;
@@ -164,11 +247,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 ButtonSegment(value: 'USD', label: Text('\$ USD')),
                               ],
                               selected: {s.currencyCode},
-                              onSelectionChanged: (val) {
-                                s.currencyCode = val.first;
-                                state.updateSettings(s);
-                              },
+                              onSelectionChanged: (val) =>
+                                  _switchCurrency(val.first),
                             ),
+                          ),
+                          const Divider(height: 1),
+                          ListTile(
+                            title: Text('USD Exchange Rate',
+                                style: TextStyle(fontSize: fs)),
+                            subtitle: Text(
+                                '1 USD = ₹${s.usdRate.toStringAsFixed(2)}',
+                                style: TextStyle(fontSize: fs - 2)),
+                            trailing: const Icon(Icons.edit_outlined, size: 18),
+                            onTap: _editUsdRateDialog,
                           ),
                           const Divider(height: 1),
                           ListTile(

@@ -51,6 +51,35 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
   double _zoomScale = 0.85;
   final ScrollController _verticalCtrl = ScrollController();
   final Map<String, GlobalKey> _categoryKeys = {};
+  final Map<String, ScrollController> _hScrollCtrls = {};
+  bool _isSyncingScroll = false;
+
+  ScrollController _hCtrlFor(String catId) {
+    return _hScrollCtrls.putIfAbsent(catId, () {
+      final ctrl = ScrollController();
+      ctrl.addListener(() => _syncHorizontal(catId));
+      return ctrl;
+    });
+  }
+
+  void _syncHorizontal(String sourceId) {
+    if (_isSyncingScroll) return;
+    final src = _hScrollCtrls[sourceId];
+    if (src == null || !src.hasClients) return;
+    _isSyncingScroll = true;
+    final offset = src.offset;
+    for (final entry in _hScrollCtrls.entries) {
+      if (entry.key == sourceId) continue;
+      final other = entry.value;
+      if (other.hasClients) {
+        final target = offset.clamp(0.0, other.position.maxScrollExtent);
+        if ((other.offset - target).abs() > 0.5) {
+          other.jumpTo(target);
+        }
+      }
+    }
+    _isSyncingScroll = false;
+  }
 
   GlobalKey _keyForCategory(String catId) =>
       _categoryKeys.putIfAbsent(catId, () => GlobalKey());
@@ -71,6 +100,9 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
   @override
   void dispose() {
     _verticalCtrl.dispose();
+    for (final c in _hScrollCtrls.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -545,6 +577,7 @@ class _SpreadsheetScreenState extends State<SpreadsheetScreen> {
                   children: [
                     _buildCategoryControlBar(cat, settings, theme),
                     SingleChildScrollView(
+                      controller: _hCtrlFor(cat.id),
                       scrollDirection: Axis.horizontal,
                       child: SizedBox(
                         width: totalGridW,
